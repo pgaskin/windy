@@ -54,8 +54,6 @@ The `sdk.dir` option in `local.properties` must point to your Android SDK instal
 
 You will also need a working rustup/cargo installation with `cargo-ndk@4.1.2` installed. Use `rustup toolchain install` to install the correct toolchain from `rust-toolchain.toml`.
 
-The build scripts have not been tested on Windows.
-
 To build the app, run `./gradlew app:assembleDebug`.
 
 #### Local preview
