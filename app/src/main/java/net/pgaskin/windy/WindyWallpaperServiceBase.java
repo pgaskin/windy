@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.os.PowerManager;
 import android.service.wallpaper.WallpaperService;
@@ -69,6 +70,13 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
     }
 
     @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // fold/unfold, density change, etc.
+        WindyWallpaperRenderer.displayChangedAll();
+    }
+
+    @Override
     public Engine onCreateEngine() {
         return new WindyEngine();
     }
@@ -117,6 +125,15 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
         public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
             if (renderer != null) {
                 renderer.setSize(width, height);
+            }
+        }
+
+        @Override
+        public void onSurfaceRedrawNeeded(SurfaceHolder holder) {
+            // e.g., fold/unfold on foldables: make sure we pick up the new size
+            if (renderer != null) {
+                final android.graphics.Rect frame = holder.getSurfaceFrame();
+                renderer.setSize(frame.width(), frame.height());
             }
         }
 

@@ -28,6 +28,11 @@ public final class WindyWallpaperNative implements AutoCloseable {
         nativeResize(handle, width, height);
     }
 
+    /** Updates the display density used to scale line widths. */
+    public void setDpiScale(float dpiScale) {
+        nativeSetDpiScale(handle, dpiScale);
+    }
+
     public void render() {
         nativeRender(handle);
     }
@@ -124,6 +129,7 @@ public final class WindyWallpaperNative implements AutoCloseable {
 
     private static native long nativeCreate(Surface surface, int themeIndex, float dpiScale);
     private static native void nativeResize(long handle, int width, int height);
+    private static native void nativeSetDpiScale(long handle, float dpiScale);
     private static native void nativeRender(long handle);
     private static native void nativeSkip(long handle, int frames);
     private static native void nativeRestart(long handle);

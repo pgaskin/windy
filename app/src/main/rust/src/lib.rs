@@ -36,8 +36,10 @@ struct State {
     queue: wgpu::Queue,
     renderer: Renderer,
     dpi_scale: f32,
+    line_half_width_dp: f32, // unscaled, so it can be re-applied when the density changes
     gpu_model: String,
     last_frame: Instant,
+    needs_reconfigure: bool,
     _instance: wgpu::Instance, // MUST be last so it outlives everything else
 }
 
@@ -117,7 +119,8 @@ impl State {
         let theme = Theme::ALL.get(theme_index).copied().unwrap_or(Theme::BLUE);
         let mut config = Config::with_theme(&theme);
 
-        config.line_half_width = scale_line_half_width(config.line_half_width, dpi_scale);
+        let line_half_width_dp = config.line_half_width;
+        config.line_half_width = scale_line_half_width(line_half_width_dp, dpi_scale);
 
         let renderer = Renderer::new(&device, &queue, format, config, width, height);
         Ok(State {
@@ -128,8 +131,10 @@ impl State {
             queue,
             renderer,
             dpi_scale,
+            line_half_width_dp,
             gpu_model: adapter_info.name,
             last_frame: Instant::now(),
+            needs_reconfigure: false,
             _instance: instance,
         })
     }
@@ -146,14 +151,38 @@ impl State {
         self.renderer.resize(&self.device, width, height);
     }
 
+    fn set_dpi_scale(&mut self, dpi_scale: f32) {
+        if dpi_scale <= 0.0 || (dpi_scale - self.dpi_scale).abs() < 1e-3 {
+            return;
+        }
+        self.dpi_scale = dpi_scale;
+        let mut config = self.renderer.config().clone();
+        config.line_half_width = scale_line_half_width(self.line_half_width_dp, dpi_scale);
+        self.renderer.set_config(&self.device, config);
+    }
+
     fn render(&mut self) {
         let now = Instant::now();
         let dt = (now - self.last_frame).as_secs_f32();
         self.last_frame = now;
 
+        // The window can change size (e.g., folding/unfolding a foldable)
+        // without us getting a timely (or any) resize from Java, so also
+        // follow the real size of the native window.
+        let (win_w, win_h) = (self._window.width(), self._window.height());
+        if win_w > 0 && win_h > 0 {
+            self.resize(win_w as u32, win_h as u32);
+        }
+
         use wgpu::CurrentSurfaceTexture;
         let frame = match self.surface.get_current_texture() {
-            CurrentSurfaceTexture::Success(f) | CurrentSurfaceTexture::Suboptimal(f) => f,
+            CurrentSurfaceTexture::Success(f) => f,
+            CurrentSurfaceTexture::Suboptimal(f) => {
+                // the swapchain no longer matches the surface: draw this
+                // frame, then reconfigure so we don't stay at a stale size
+                self.needs_reconfigure = true;
+                f
+            }
             CurrentSurfaceTexture::Outdated | CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.surface_config);
                 return;
@@ -168,6 +197,10 @@ impl State {
             .create_view(&wgpu::TextureViewDescriptor::default());
         self.renderer.render(&self.device, &self.queue, &view, dt);
         self.queue.present(frame);
+        if std::mem::take(&mut self.needs_reconfigure) {
+            log::warn!("surface suboptimal, reconfiguring");
+            self.surface.configure(&self.device, &self.surface_config);
+        }
     }
 }
 
@@ -230,6 +263,19 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeResize(
         return;
     }
     unsafe { state(handle) }.resize(width.max(0) as u32, height.max(0) as u32);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeSetDpiScale(
+    _env: EnvUnowned,
+    _class: JClass,
+    handle: jlong,
+    dpi_scale: jfloat,
+) {
+    if handle == 0 {
+        return;
+    }
+    unsafe { state(handle) }.set_dpi_scale(dpi_scale as f32);
 }
 
 #[unsafe(no_mangle)]
@@ -312,8 +358,8 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeSetCust
         config.fast_wind_color = unpack_argb(colors_buf[COLOR_FAST]);
         config.bg_color1 = unpack_argb(colors_buf[COLOR_BG1]);
         config.bg_color2 = unpack_argb(colors_buf[COLOR_BG2]);
-        config.line_half_width =
-            scale_line_half_width(params_buf[PARAM_LINE_HALF_WIDTH], st.dpi_scale);
+        st.line_half_width_dp = params_buf[PARAM_LINE_HALF_WIDTH];
+        config.line_half_width = scale_line_half_width(st.line_half_width_dp, st.dpi_scale);
         config.particle_opacity = params_buf[PARAM_PARTICLE_OPACITY];
         config.alpha_decay = params_buf[PARAM_ALPHA_DECAY];
         config.wind_speed = params_buf[PARAM_WIND_SPEED];
