@@ -40,6 +40,13 @@ public abstract class WindyWallpaperRenderer extends Thread {
         }
     }
 
+    /** Called when the display configuration changes (e.g., fold/unfold), to re-read the size and density. */
+    static void displayChangedAll() {
+        for (final WindyWallpaperRenderer renderer : renderers) {
+            renderer.displayChanged();
+        }
+    }
+
     private final Context context;
     private final SurfaceHolder holder;
 
@@ -48,6 +55,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private int themeIndex;
     private int pendingWidth, pendingHeight;
     private boolean resized;
+    private int appliedWidth, appliedHeight; // last size given to the native renderer
 
     private float targetOffset; // [-1, 1]
     private float easedOffset;
@@ -66,6 +74,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private volatile boolean settingsDirty;
     private boolean settled;
     private boolean restartPending;
+    private boolean displayChanged;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener = (prefs, key) -> {
         settingsDirty = true;
@@ -113,6 +122,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
     }
 
     public synchronized void setSize(int width, int height) {
+        Log.i(TAG, getName() + " setSize " + width + "x" + height);
         pendingWidth = width;
         pendingHeight = height;
         resized = true;
@@ -135,6 +145,13 @@ public abstract class WindyWallpaperRenderer extends Thread {
         notifyAll();
     }
 
+    /** Re-reads the density and forces a new static frame, even if no size callback arrives. */
+    public synchronized void displayChanged() {
+        displayChanged = true;
+        settled = false;
+        notifyAll();
+    }
+
     public synchronized void requestRestart() {
         restartPending = true;
         settled = false; // static mode needs a new frame too
@@ -154,7 +171,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
     @Override
     public void run() {
-        final float dpiScale = context.getResources().getDisplayMetrics().density;
+        float dpiScale = context.getResources().getDisplayMetrics().density;
         final SharedPreferences prefs = Prefs.get(context);
         WindyWallpaperNative renderer = null;
         renderers.add(this);
@@ -188,7 +205,20 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
                 final long frameStart = System.nanoTime();
 
-                final boolean fresh = renderer == null || rendererTheme != theme;
+                // A size change (e.g., fold/unfold) recreates the native
+                // renderer, since resizing the swapchain in place has been
+                // seen to leave it at the old size (what a restart fixes).
+                final boolean recreate;
+                synchronized (this) {
+                    recreate = renderer != null && resized && appliedWidth > 0
+                            && (pendingWidth != appliedWidth || pendingHeight != appliedHeight);
+                }
+                if (recreate) {
+                    Log.i(TAG, getName() + " surface size changed " + appliedWidth + "x" + appliedHeight
+                            + " -> " + pendingWidth + "x" + pendingHeight + ", recreating renderer");
+                }
+
+                final boolean fresh = renderer == null || rendererTheme != theme || recreate;
                 if (fresh) {
                     if (renderer != null) {
                         renderer.close();
@@ -203,8 +233,16 @@ public abstract class WindyWallpaperRenderer extends Thread {
                 }
 
                 synchronized (this) {
+                    if (resized || displayChanged) {
+                        // density can differ per display (e.g., foldables)
+                        dpiScale = context.getResources().getDisplayMetrics().density;
+                        renderer.setDpiScale(dpiScale);
+                        displayChanged = false;
+                    }
                     if (resized) {
                         renderer.resize(pendingWidth, pendingHeight);
+                        appliedWidth = pendingWidth;
+                        appliedHeight = pendingHeight;
                         resized = false;
                         settled = false;
                     }
@@ -276,7 +314,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
     /** Whether the static-mode frame needs to be updated. */
     private synchronized boolean stale() {
-        return !settled || resized
+        return !settled || resized || displayChanged
                 || themeIndex != rendererTheme
                 || windFieldSeq != WindField.currentSeq()
                 || locationSeq != Location.currentSeq()
