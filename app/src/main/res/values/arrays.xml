@@ -69,4 +69,42 @@
         <item>10</item>
         <item>5</item>
     </string-array>
+
+    <string-array name="schedule_trigger_entries">
+        <item>Sunrise / sunset (automatic)</item>
+        <item>Manual times</item>
+        <item>Follow system dark mode</item>
+    </string-array>
+
+    <string-array name="schedule_trigger_values">
+        <item>2</item>
+        <item>0</item>
+        <item>1</item>
+    </string-array>
+
+    <string-array name="schedule_fade_entries">
+        <item>Instant (hard switch)</item>
+        <item>15 minutes</item>
+        <item>30 minutes</item>
+        <item>1 hour</item>
+        <item>2 hours</item>
+    </string-array>
+
+    <string-array name="schedule_fade_values">
+        <item>0</item>
+        <item>15</item>
+        <item>30</item>
+        <item>60</item>
+        <item>120</item>
+    </string-array>
+
+    <string-array name="schedule_color_space_entries">
+        <item>Perceptual (OKLab)</item>
+        <item>Vibrant hue (OKLCH)</item>
+    </string-array>
+
+    <string-array name="schedule_color_space_values">
+        <item>0</item>
+        <item>1</item>
+    </string-array>
 </resources>

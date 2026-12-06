@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2023-2026 Patrick Gaskin
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod blend;
 mod color;
 mod config;
 mod render;
@@ -22,6 +23,7 @@ mod shaders {
     }
 }
 
+pub use blend::{BlendSpace, mix_colors, mix_colors_in, mix_rgba, mix_rgba_in};
 pub use color::{Style, StyleColor, generate};
 pub use config::{Config, Theme, ThemeColors, ThemeParams};
 pub use render::Renderer;

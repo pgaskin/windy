@@ -107,6 +107,15 @@ public final class WindyWallpaperNative implements AutoCloseable {
     }
 
     /**
+     * Blends two sets of colors (packed 0xAARRGGBB, indexed by
+     * {@link CustomTheme} {@code COLOR_*}) perceptually ({@code space}: 0 = OKLab,
+     * 1 = OKLCH), where t is 0 for a and 1 for b. Returns null on failure.
+     */
+    public static int[] blendColors(int[] a, int[] b, float t, int space) {
+        return nativeBlendColors(a, b, t, space);
+    }
+
+    /**
      * The {@code {west, north, east, south}} degrees shown for a location on a
      * screen with the provided aspect ratio (width/height).
      */
@@ -143,6 +152,7 @@ public final class WindyWallpaperNative implements AutoCloseable {
     private static native int nativeThemeTint(int themeIndex);
     private static native int nativeCustomTint(int[] colors);
     private static native int[] nativeGenerateColors(int seed, int style);
+    private static native int[] nativeBlendColors(int[] a, int[] b, float t, int space);
     private static native float[] nativeCoordinateBounds(float lng, float lat, float aspect);
     private static native float nativeThemeParam(int themeIndex, int param);
     private static native String nativeThemeSource(String name, int[] colors, float[] params);

@@ -12,7 +12,8 @@ use raw_window_handle::{
     AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle,
 };
 use windy_wallpaper_core::{
-    Config, Renderer, Style, Theme, ThemeColors, ThemeParams, ThemeSource, generate,
+    BlendSpace, Config, Renderer, Style, Theme, ThemeColors, ThemeParams, ThemeSource, generate,
+    mix_colors_in,
 };
 
 // must match net.pgaskin.windy.CustomTheme
@@ -511,6 +512,43 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeGenerat
         packed[COLOR_FAST] = pack_argb(colors.fast_wind_color);
         packed[COLOR_BG1] = pack_argb(colors.bg_color1);
         packed[COLOR_BG2] = pack_argb(colors.bg_color2);
+        let array = env.new_int_array(COLOR_COUNT)?;
+        array.set_region(env, 0, &packed)?;
+        Ok(array)
+    })
+    .resolve::<LogErrorAndDefault>()
+    .into_raw()
+}
+
+/// Blends two sets of colors (indexed by `COLOR_*`) perceptually, where `t` is
+/// 0 for `a` and 1 for `b`. `space` is 0 for OKLab, 1 for OKLCH. Returns null
+/// on failure.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeBlendColors<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass,
+    a: JIntArray,
+    b: JIntArray,
+    t: jfloat,
+    space: jint,
+) -> jni::sys::jintArray {
+    env.with_env(|env| -> Result<JIntArray<'local>, jni::errors::Error> {
+        // with_env catches panics
+        let space = match space {
+            1 => BlendSpace::Oklch,
+            _ => BlendSpace::Oklab,
+        };
+        let mixed = mix_colors_in(
+            &theme_colors(env, &a)?,
+            &theme_colors(env, &b)?,
+            t as f32,
+            space,
+        );
+        let mut packed = [0 as jint; COLOR_COUNT];
+        packed[COLOR_SLOW] = pack_argb(mixed.slow_wind_color);
+        packed[COLOR_FAST] = pack_argb(mixed.fast_wind_color);
+        packed[COLOR_BG1] = pack_argb(mixed.bg_color1);
+        packed[COLOR_BG2] = pack_argb(mixed.bg_color2);
         let array = env.new_int_array(COLOR_COUNT)?;
         array.set_region(env, 0, &packed)?;
         Ok(array)

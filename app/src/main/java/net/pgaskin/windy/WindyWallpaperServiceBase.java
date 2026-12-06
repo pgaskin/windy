@@ -94,9 +94,14 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
 
         @Override
         public WallpaperColors onComputeColors() {
-            final int tint = themeIndex() == Themes.CUSTOM
-                    ? WindyWallpaperNative.customTint(CustomTheme.colors(WindyWallpaperServiceBase.this))
-                    : WindyWallpaperNative.themeTint(themeIndex());
+            final int tint;
+            if (Schedule.enabled(WindyWallpaperServiceBase.this)) {
+                tint = WindyWallpaperNative.customTint(Schedule.state(WindyWallpaperServiceBase.this).colors);
+            } else if (themeIndex() == Themes.CUSTOM) {
+                tint = WindyWallpaperNative.customTint(CustomTheme.colors(WindyWallpaperServiceBase.this));
+            } else {
+                tint = WindyWallpaperNative.themeTint(themeIndex());
+            }
             final Color c = Color.valueOf(0xFF000000 | (tint & 0xFFFFFF));
             return new WallpaperColors(c, c, c);
         }
@@ -164,6 +169,7 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
         // only touched from the render thread (the constructor happens-before it starts)
         private int normalFps;
         private int normalFpsSeq = -1; // custom theme seq
+        private long normalFpsChecked; // nanoTime, while scheduled
 
         EngineRenderer(SurfaceHolder holder) {
             super("WindyRender", WindyWallpaperServiceBase.this, holder, themeIndex(), true);
@@ -172,7 +178,9 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
 
         private void updateNormalFps() {
             final float windSpeed;
-            if (themeIndex() == Themes.CUSTOM) {
+            if (Schedule.enabled(WindyWallpaperServiceBase.this)) {
+                windSpeed = Schedule.state(WindyWallpaperServiceBase.this).params[CustomTheme.PARAM_WIND_SPEED];
+            } else if (themeIndex() == Themes.CUSTOM) {
                 normalFpsSeq = CustomTheme.currentSeq(); // before reading, to not miss a concurrent change
                 windSpeed = CustomTheme.param(WindyWallpaperServiceBase.this, CustomTheme.PARAM_WIND_SPEED);
             } else {
@@ -192,8 +200,17 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
             }
             if (themeIndex() == Themes.CUSTOM && normalFpsSeq != CustomTheme.currentSeq()) {
                 updateNormalFps();
+            } else if (Schedule.enabled(WindyWallpaperServiceBase.this)
+                    && System.nanoTime() - normalFpsChecked > 5000000000L) {
+                normalFpsChecked = System.nanoTime(); // the speed changes slowly while fading
+                updateNormalFps();
             }
             return normalFps;
+        }
+
+        @Override
+        protected boolean scheduled() {
+            return Schedule.enabled(WindyWallpaperServiceBase.this);
         }
 
         @Override

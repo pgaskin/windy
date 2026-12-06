@@ -96,6 +96,24 @@
     <string name="device_note">%1$s (%2$s)</string>
     <string name="device_note_os">%1$s, Android %2$s, SDK %3$d, %4$s</string>
 
+    <string name="schedule">Day / night schedule</string>
+    <string name="schedule_toggle">Day / night themes</string>
+    <string name="schedule_enabled">Switch between day and night themes</string>
+    <string name="schedule_enabled_summary">Automatically shift between a daytime and a nighttime theme</string>
+    <string name="schedule_trigger">Switch mode</string>
+    <string name="schedule_trigger_summary">When to switch between day and night (%s)</string>
+    <string name="schedule_day_start">Daytime starts</string>
+    <string name="schedule_night_start">Nighttime starts</string>
+    <string name="schedule_sun_time">%1$s (calculated from location)</string>
+    <string name="schedule_sun_fallback">%1$s (location not set)</string>
+    <string name="schedule_fade">Transition duration</string>
+    <string name="schedule_fade_summary">How long to smoothly blend between themes (%s)</string>
+    <string name="schedule_color_space">Transition color space</string>
+    <string name="schedule_color_space_summary">How colors blend during transitions (%s)</string>
+    <string name="schedule_day_label">Day</string>
+    <string name="schedule_night_label">Night</string>
+    <string name="schedule_new_custom">New</string>
+
     <string name="about">About</string>
     <string name="source_code">Source code</string>
     <string name="source_code_url" translatable="false">https://github.com/pgaskin/windy</string>
