@@ -12,6 +12,8 @@ public class WindyWallpaperView extends SurfaceView implements SurfaceHolder.Cal
 
     private WindyWallpaperRenderer renderer;
     private int themeIndex;
+    private int[] overrideColors;
+    private float[] overrideParams;
     private boolean paused;
 
     public WindyWallpaperView(Context context, AttributeSet attrs) {
@@ -21,8 +23,19 @@ public class WindyWallpaperView extends SurfaceView implements SurfaceHolder.Cal
 
     public void setThemeIndex(int themeIndex) {
         this.themeIndex = themeIndex;
+        this.overrideColors = null;
+        this.overrideParams = null;
         if (renderer != null) {
+            renderer.clearPreviewOverride();
             renderer.setThemeIndex(themeIndex);
+        }
+    }
+
+    public void setPreviewColors(int[] colors, float[] params) {
+        this.overrideColors = colors != null ? colors.clone() : null;
+        this.overrideParams = params != null ? params.clone() : null;
+        if (renderer != null) {
+            renderer.setPreviewOverride(this.overrideColors, this.overrideParams);
         }
     }
 
@@ -36,6 +49,9 @@ public class WindyWallpaperView extends SurfaceView implements SurfaceHolder.Cal
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         renderer = new PreviewRenderer(holder);
+        if (overrideColors != null && overrideParams != null) {
+            renderer.setPreviewOverride(overrideColors, overrideParams);
+        }
         renderer.start();
     }
 

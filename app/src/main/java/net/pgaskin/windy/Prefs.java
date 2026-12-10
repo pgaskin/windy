@@ -25,6 +25,14 @@ public final class Prefs {
     public static final String KEY_CUSTOM_PRESETS = "custom_presets"; // saved
     public static final String KEY_CUSTOM_PARAM_PREFIX = "custom_param_"; // + the param name
     public static final String KEY_DEVELOPER_MODE = "developer_mode";
+    public static final String KEY_SCHEDULE_ENABLED = "schedule_enabled"; // day/night themes
+    public static final String KEY_SCHEDULE_TRIGGER = "schedule_trigger"; // Schedule.TRIGGER_*
+    public static final String KEY_SCHEDULE_DAY_START = "schedule_day_start"; // minutes after midnight
+    public static final String KEY_SCHEDULE_NIGHT_START = "schedule_night_start";
+    public static final String KEY_SCHEDULE_FADE = "schedule_fade"; // minutes
+    public static final String KEY_SCHEDULE_COLOR_SPACE = "schedule_color_space"; // Schedule.SPACE_*
+    public static final String KEY_SCHEDULE_DAY = "schedule_day"; // Schedule.Slot
+    public static final String KEY_SCHEDULE_NIGHT = "schedule_night";
 
     private static final String KEY_THEME_LEGACY = "theme"; // index into Themes.ALL
 

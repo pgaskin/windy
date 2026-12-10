@@ -5,6 +5,7 @@ package net.pgaskin.windy;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -28,6 +29,7 @@ import android.preference.PreferenceScreen;
 import android.preference.SwitchPreference;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.DateFormat;
 import android.text.format.DateUtils;
 import android.util.Log;
 import android.view.View;
@@ -41,6 +43,7 @@ import android.widget.Toolbar;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.nio.ByteBuffer;
+import java.util.Calendar;
 import java.util.Locale;
 
 public class SettingsActivity extends Activity {
@@ -81,6 +84,11 @@ public class SettingsActivity extends Activity {
         private SwitchPreference meteredPref;
         private EditTextPreference urlPref;
         private Preference devicePref;
+        private ListPreference scheduleTriggerPref;
+        private Preference scheduleDayStartPref;
+        private Preference scheduleNightStartPref;
+        private ListPreference scheduleFadePref;
+        private ListPreference scheduleColorSpacePref;
         private PreferenceCategory aboutCategory;
         private Preference dataSourcePref;
         private boolean updating;
@@ -235,6 +243,63 @@ public class SettingsActivity extends Activity {
             devicePref.setSelectable(false);
             renderingCategory.addPreference(devicePref);
 
+            final PreferenceCategory scheduleCategory = new PreferenceCategory(context);
+            scheduleCategory.setTitle(R.string.schedule);
+            screen.addPreference(scheduleCategory);
+
+            final SwitchPreference scheduleEnabled = new SwitchPreference(context);
+            scheduleEnabled.setKey(Prefs.KEY_SCHEDULE_ENABLED);
+            scheduleEnabled.setTitle(R.string.schedule_enabled);
+            scheduleEnabled.setSummary(R.string.schedule_enabled_summary);
+            scheduleEnabled.setDefaultValue(false);
+            scheduleCategory.addPreference(scheduleEnabled);
+
+            scheduleTriggerPref = new ListPreference(context);
+            scheduleTriggerPref.setKey(Prefs.KEY_SCHEDULE_TRIGGER);
+            scheduleTriggerPref.setTitle(R.string.schedule_trigger);
+            scheduleTriggerPref.setDialogTitle(R.string.schedule_trigger);
+            scheduleTriggerPref.setSummary(getString(R.string.schedule_trigger_summary));
+            scheduleTriggerPref.setEntries(R.array.schedule_trigger_entries);
+            scheduleTriggerPref.setEntryValues(R.array.schedule_trigger_values);
+            scheduleTriggerPref.setDefaultValue(String.valueOf(Schedule.TRIGGER_SUN));
+            scheduleCategory.addPreference(scheduleTriggerPref);
+
+            scheduleDayStartPref = new Preference(context);
+            scheduleDayStartPref.setTitle(R.string.schedule_day_start);
+            scheduleDayStartPref.setOnPreferenceClickListener(p -> {
+                showTimePicker(true);
+                return true;
+            });
+            scheduleCategory.addPreference(scheduleDayStartPref);
+
+            scheduleNightStartPref = new Preference(context);
+            scheduleNightStartPref.setTitle(R.string.schedule_night_start);
+            scheduleNightStartPref.setOnPreferenceClickListener(p -> {
+                showTimePicker(false);
+                return true;
+            });
+            scheduleCategory.addPreference(scheduleNightStartPref);
+
+            scheduleFadePref = new ListPreference(context);
+            scheduleFadePref.setKey(Prefs.KEY_SCHEDULE_FADE);
+            scheduleFadePref.setTitle(R.string.schedule_fade);
+            scheduleFadePref.setDialogTitle(R.string.schedule_fade);
+            scheduleFadePref.setSummary(getString(R.string.schedule_fade_summary));
+            scheduleFadePref.setEntries(R.array.schedule_fade_entries);
+            scheduleFadePref.setEntryValues(R.array.schedule_fade_values);
+            scheduleFadePref.setDefaultValue(String.valueOf(Schedule.DEFAULT_FADE));
+            scheduleCategory.addPreference(scheduleFadePref);
+
+            scheduleColorSpacePref = new ListPreference(context);
+            scheduleColorSpacePref.setKey(Prefs.KEY_SCHEDULE_COLOR_SPACE);
+            scheduleColorSpacePref.setTitle(R.string.schedule_color_space);
+            scheduleColorSpacePref.setDialogTitle(R.string.schedule_color_space);
+            scheduleColorSpacePref.setSummary(getString(R.string.schedule_color_space_summary));
+            scheduleColorSpacePref.setEntries(R.array.schedule_color_space_entries);
+            scheduleColorSpacePref.setEntryValues(R.array.schedule_color_space_values);
+            scheduleColorSpacePref.setDefaultValue(String.valueOf(Schedule.SPACE_OKLAB));
+            scheduleCategory.addPreference(scheduleColorSpacePref);
+
             aboutCategory = new PreferenceCategory(context);
             aboutCategory.setTitle(R.string.about);
             screen.addPreference(aboutCategory);
@@ -347,6 +412,12 @@ public class SettingsActivity extends Activity {
                     break;
                 case Prefs.KEY_GPU_MODEL:
                 case Prefs.KEY_DEVELOPER_MODE:
+                case Prefs.KEY_SCHEDULE_ENABLED:
+                case Prefs.KEY_SCHEDULE_TRIGGER:
+                case Prefs.KEY_SCHEDULE_DAY_START:
+                case Prefs.KEY_SCHEDULE_NIGHT_START:
+                case Prefs.KEY_SCHEDULE_FADE:
+                case Prefs.KEY_SCHEDULE_COLOR_SPACE:
                     break; // just refresh
                 default:
                     return;
@@ -401,12 +472,60 @@ public class SettingsActivity extends Activity {
             final String device = gpu != null ? getString(R.string.device_note, Build.MODEL, gpu) : Build.MODEL;
             devicePref.setTitle(getString(R.string.device_note_os, device, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.ID));
 
+            final boolean scheduleOn = Schedule.enabled(context);
+            final int trigger = Schedule.trigger(context);
+            final boolean manualTimes = trigger == Schedule.TRIGGER_TIMES;
+            final boolean sunTimesMode = trigger == Schedule.TRIGGER_SUN;
+            final boolean hasFade = manualTimes || sunTimesMode;
+            scheduleTriggerPref.setEnabled(scheduleOn);
+            scheduleDayStartPref.setEnabled(scheduleOn && manualTimes);
+            scheduleNightStartPref.setEnabled(scheduleOn && manualTimes);
+            scheduleFadePref.setEnabled(scheduleOn && hasFade);
+            scheduleColorSpacePref.setEnabled(scheduleOn && hasFade && Schedule.fadeMinutes(context) > 0);
+            if (sunTimesMode) {
+                final int[] sun = Schedule.sunTimes(context);
+                if (sun != null) {
+                    scheduleDayStartPref.setSummary(getString(R.string.schedule_sun_time, formatMinutes(context, sun[0])));
+                    scheduleNightStartPref.setSummary(getString(R.string.schedule_sun_time, formatMinutes(context, sun[1])));
+                } else {
+                    scheduleDayStartPref.setSummary(getString(R.string.schedule_sun_fallback, formatMinutes(context, Schedule.DEFAULT_DAY_START)));
+                    scheduleNightStartPref.setSummary(getString(R.string.schedule_sun_fallback, formatMinutes(context, Schedule.DEFAULT_NIGHT_START)));
+                }
+            } else {
+                scheduleDayStartPref.setSummary(formatMinutes(context, Schedule.dayStart(context)));
+                scheduleNightStartPref.setSummary(formatMinutes(context, Schedule.nightStart(context)));
+            }
+
             // the data source is only known for the default API
             if (isDefaultDataHost(context)) {
                 aboutCategory.addPreference(dataSourcePref);
             } else {
                 aboutCategory.removePreference(dataSourcePref);
             }
+        }
+
+        private void showTimePicker(boolean isDay) {
+            final Context context = getActivity();
+            if (context == null) {
+                return;
+            }
+            final int current = isDay ? Schedule.dayStart(context) : Schedule.nightStart(context);
+            new TimePickerDialog(context, (view, hourOfDay, minute) -> {
+                final int picked = hourOfDay * 60 + minute;
+                if (isDay) {
+                    Schedule.setTimes(context, picked, Schedule.nightStart(context));
+                } else {
+                    Schedule.setTimes(context, Schedule.dayStart(context), picked);
+                }
+                refresh();
+            }, current / 60, current % 60, DateFormat.is24HourFormat(context)).show();
+        }
+
+        private static String formatMinutes(Context context, int minutes) {
+            final Calendar cal = Calendar.getInstance();
+            cal.set(Calendar.HOUR_OF_DAY, minutes / 60);
+            cal.set(Calendar.MINUTE, minutes % 60);
+            return DateFormat.getTimeFormat(context).format(cal.getTime());
         }
 
         private static boolean isDefaultDataHost(Context context) {

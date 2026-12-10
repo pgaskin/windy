@@ -32,6 +32,13 @@ public abstract class WindyWallpaperRenderer extends Thread {
         }
     }
 
+    /** Called when the display configuration changes (e.g., fold/unfold), to re-read the size and density. */
+    static void displayChangedAll() {
+        for (final WindyWallpaperRenderer renderer : renderers) {
+            renderer.displayChanged();
+        }
+    }
+
     private final Context context;
     private final SurfaceHolder holder;
 
@@ -40,6 +47,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private int themeIndex;
     private int pendingWidth, pendingHeight;
     private boolean resized;
+    private int appliedWidth, appliedHeight; // last size given to the native renderer
 
     private float targetOffset; // [-1, 1]
     private float easedOffset;
@@ -51,11 +59,19 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private int windFieldSeq = -1;
     private int locationSeq = -1;
     private int customSeq = -1;
+    private boolean appliedScheduled; // the renderer currently has the schedule's colors
+    private int scheduleKey;
+    private long scheduleChecked; // nanoTime
+    private int[] overrideColors;
+    private float[] overrideParams;
+    private int overrideSeq;
+    private int appliedOverrideSeq = -1;
 
     private volatile boolean staticMode;
     private volatile boolean settingsDirty;
     private boolean settled;
     private boolean restartPending;
+    private boolean displayChanged;
 
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener = (prefs, key) -> {
         settingsDirty = true;
@@ -84,6 +100,14 @@ public abstract class WindyWallpaperRenderer extends Thread {
         return false;
     }
 
+    /**
+     * Whether to render the day/night schedule's colors instead of the theme
+     * (see {@link Schedule}).
+     */
+    protected boolean scheduled() {
+        return false;
+    }
+
     /** Whether to destroy the renderer while a static frame is showing. */
     protected boolean releaseWhenSettled() {
         return true;
@@ -99,7 +123,28 @@ public abstract class WindyWallpaperRenderer extends Thread {
         notifyAll();
     }
 
+    /** Temporarily overrides the rendered colors/params (for live blend previews). */
+    public synchronized void setPreviewOverride(int[] colors, float[] params) {
+        this.overrideColors = colors != null ? colors.clone() : null;
+        this.overrideParams = params != null ? params.clone() : null;
+        this.overrideSeq++;
+        this.settled = false;
+        notifyAll();
+    }
+
+    /** Clears any temporary override set by {@link #setPreviewOverride}. */
+    public synchronized void clearPreviewOverride() {
+        if (this.overrideColors != null || this.overrideParams != null) {
+            this.overrideColors = null;
+            this.overrideParams = null;
+            this.overrideSeq++;
+            this.settled = false;
+            notifyAll();
+        }
+    }
+
     public synchronized void setSize(int width, int height) {
+        Log.i(TAG, getName() + " setSize " + width + "x" + height);
         pendingWidth = width;
         pendingHeight = height;
         resized = true;
@@ -122,6 +167,13 @@ public abstract class WindyWallpaperRenderer extends Thread {
         notifyAll();
     }
 
+    /** Re-reads the density and forces a new static frame, even if no size callback arrives. */
+    public synchronized void displayChanged() {
+        displayChanged = true;
+        settled = false;
+        notifyAll();
+    }
+
     public synchronized void requestRestart() {
         restartPending = true;
         settled = false; // static mode needs a new frame too
@@ -141,7 +193,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
     @Override
     public void run() {
-        final float dpiScale = context.getResources().getDisplayMetrics().density;
+        float dpiScale = context.getResources().getDisplayMetrics().density;
         final SharedPreferences prefs = Prefs.get(context);
         WindyWallpaperNative renderer = null;
         renderers.add(this);
@@ -149,6 +201,8 @@ public abstract class WindyWallpaperRenderer extends Thread {
         try {
             while (running) {
                 final int theme;
+                final boolean settingsChanged;
+                final boolean hasOverride;
                 synchronized (this) {
                     while (running && !active) {
                         try {
@@ -159,7 +213,9 @@ public abstract class WindyWallpaperRenderer extends Thread {
                     if (!running) {
                         break;
                     }
-                    theme = themeIndex;
+                    hasOverride = overrideColors != null && overrideParams != null;
+                    theme = (hasOverride || scheduled()) ? Themes.CUSTOM : themeIndex;
+                    settingsChanged = settingsDirty;
                     settingsDirty = false; // clear before reading to avoid losing changes
                 }
 
@@ -175,7 +231,20 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
                 final long frameStart = System.nanoTime();
 
-                final boolean fresh = renderer == null || rendererTheme != theme;
+                // A size change (e.g., fold/unfold) recreates the native
+                // renderer, since resizing the swapchain in place has been
+                // seen to leave it at the old size (what a restart fixes).
+                final boolean recreate;
+                synchronized (this) {
+                    recreate = renderer != null && resized && appliedWidth > 0
+                            && (pendingWidth != appliedWidth || pendingHeight != appliedHeight);
+                }
+                if (recreate) {
+                    Log.i(TAG, getName() + " surface size changed " + appliedWidth + "x" + appliedHeight
+                            + " -> " + pendingWidth + "x" + pendingHeight + ", recreating renderer");
+                }
+
+                final boolean fresh = renderer == null || rendererTheme != theme || recreate;
                 if (fresh) {
                     if (renderer != null) {
                         renderer.close();
@@ -188,9 +257,19 @@ public abstract class WindyWallpaperRenderer extends Thread {
                     settled = false;
                 }
 
+                final boolean displayWasChanged;
                 synchronized (this) {
+                    displayWasChanged = displayChanged;
+                    if (resized || displayChanged) {
+                        // density can differ per display (e.g., foldables)
+                        dpiScale = context.getResources().getDisplayMetrics().density;
+                        renderer.setDpiScale(dpiScale);
+                        displayChanged = false;
+                    }
                     if (resized) {
                         renderer.resize(pendingWidth, pendingHeight);
+                        appliedWidth = pendingWidth;
+                        appliedHeight = pendingHeight;
                         resized = false;
                         settled = false;
                     }
@@ -202,7 +281,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
                     }
                 }
 
-                applyCustomTheme(renderer, theme, fresh);
+                applyCustomTheme(renderer, theme, fresh || staticMode || settingsChanged || displayWasChanged);
 
                 // Only refresh the location when the wind texture changes,
                 // since refreshing saves it, which bumps seq and would make a
@@ -262,11 +341,18 @@ public abstract class WindyWallpaperRenderer extends Thread {
 
     /** Whether the static-mode frame needs to be updated. */
     private synchronized boolean stale() {
-        return !settled || resized
-                || themeIndex != rendererTheme
+        final boolean hasOverride = overrideColors != null && overrideParams != null;
+        final boolean scheduled = !hasOverride && scheduled();
+        return !settled || resized || displayChanged
+                || ((hasOverride || scheduled) ? Themes.CUSTOM : themeIndex) != rendererTheme
                 || windFieldSeq != WindField.currentSeq()
                 || locationSeq != Location.currentSeq()
-                || (themeIndex == Themes.CUSTOM && customSeq != CustomTheme.currentSeq());
+                || (hasOverride
+                        ? appliedOverrideSeq != overrideSeq
+                        : scheduled
+                                ? !appliedScheduled || scheduleKey != Schedule.state(context).key
+                                : appliedScheduled || appliedOverrideSeq != -1
+                                        || (themeIndex == Themes.CUSTOM && customSeq != CustomTheme.currentSeq()));
     }
 
     /** Sleeps until the static-mode frame needs to be updated. */
@@ -275,21 +361,67 @@ public abstract class WindyWallpaperRenderer extends Thread {
             return;
         }
         try {
-            wait();
+            // while the day/night schedule is fading, check back for the next step
+            long timeout = 0; // forever
+            if (scheduled()) {
+                final long next = Schedule.state(context).nextChangeMillis;
+                if (next != Long.MAX_VALUE) {
+                    timeout = Math.max(next, 30000L);
+                }
+            }
+            wait(timeout);
         } catch (InterruptedException ignored) {
         }
     }
 
-    private void applyCustomTheme(WindyWallpaperNative renderer, int theme, boolean fresh) {
+    private void applyCustomTheme(WindyWallpaperNative renderer, int theme, boolean force) {
+        final int[] ovColors;
+        final float[] ovParams;
+        final int ovSeq;
+        synchronized (this) {
+            ovColors = overrideColors;
+            ovParams = overrideParams;
+            ovSeq = overrideSeq;
+        }
+        if (ovColors != null && ovParams != null) {
+            if (!force && appliedOverrideSeq == ovSeq) {
+                return;
+            }
+            renderer.setCustom(ovColors, ovParams);
+            appliedOverrideSeq = ovSeq;
+            appliedScheduled = false;
+            return;
+        }
+        final boolean wasOverride = appliedOverrideSeq != -1;
+        appliedOverrideSeq = -1;
+        if (scheduled()) {
+            // only check the time about once a second (it's a bit of work,
+            // and the blend moves slowly)
+            final long now = System.nanoTime();
+            if (!force && !wasOverride && appliedScheduled && now - scheduleChecked < 1000000000L) {
+                return;
+            }
+            scheduleChecked = now;
+            final Schedule.State state = Schedule.state(context);
+            if (!force && !wasOverride && appliedScheduled && state.key == scheduleKey) {
+                return;
+            }
+            renderer.setCustom(state.colors, state.params);
+            scheduleKey = state.key;
+            appliedScheduled = true;
+            return;
+        }
         if (theme != Themes.CUSTOM) {
+            appliedScheduled = false;
             return;
         }
         final int seq = CustomTheme.currentSeq();
-        if (!fresh && seq == customSeq) {
+        if (!force && !wasOverride && !appliedScheduled && seq == customSeq) {
             return;
         }
         renderer.setCustom(CustomTheme.colors(context), CustomTheme.params(context));
         customSeq = seq;
+        appliedScheduled = false;
     }
 
     private void applyWindField(WindyWallpaperNative renderer) {
