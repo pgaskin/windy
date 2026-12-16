@@ -14,8 +14,8 @@ bytemuck.workspace = true
 material-colors = "0.4" # the material-color-utilities port, for HCT
 
 [build-dependencies]
-wgsl_to_wgpu = "0.19" # match naga and workspace wgpu 30
+wgsl_to_wgpu = "0.20" # match naga and workspace wgpu 31
 
 [dev-dependencies]
-naga = { version = "30", features = ["wgsl-in"] } # match workspace wgpu 30
+naga = { version = "31", features = ["wgsl-in"] } # match workspace wgpu 31
 pollster = "1"

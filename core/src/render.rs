@@ -229,7 +229,7 @@ impl Renderer {
             redraw_target: REDRAW_FRAMES,
         };
         renderer.update_static_globals();
-        renderer.globals.srgb_output = surface_format.is_srgb() as u32;
+        renderer.globals.srgb_output = surface_format.has_srgb_suffix() as u32;
         renderer
     }
 
@@ -567,6 +567,7 @@ fn create_wind_texture(
         format: wgpu::TextureFormat::Rgba8Unorm, // data, not color: linear
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
@@ -606,6 +607,7 @@ fn create_trail_texture(
         format: TRAIL_FORMAT,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     (texture, view)
