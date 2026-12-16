@@ -62,6 +62,11 @@ public final class WindyWallpaperNative implements AutoCloseable {
         return nativeGpuModel(handle);
     }
 
+    /** The version of the Vulkan driver the renderer is using, or empty if unknown. */
+    public String gpuDriver() {
+        return nativeGpuDriver(handle);
+    }
+
     // row-major rgba8888
     public void setWindField(byte[] rgba, int width, int height) {
         nativeSetWindField(handle, rgba, width, height);
@@ -132,6 +137,7 @@ public final class WindyWallpaperNative implements AutoCloseable {
     private static native void nativeSetCustom(long handle, int[] colors, float[] params);
     private static native void nativeSetWindField(long handle, byte[] rgba, int width, int height);
     private static native String nativeGpuModel(long handle);
+    private static native String nativeGpuDriver(long handle);
     private static native void nativeDestroy(long handle);
     private static native int nativeThemeColor(int themeIndex, int component);
     private static native int nativeThemeTint(int themeIndex);

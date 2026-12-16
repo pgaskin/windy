@@ -185,6 +185,7 @@ public abstract class WindyWallpaperRenderer extends Thread {
                     renderer.setOffset(staticMode ? 0.0f : easedOffset);
                     rendererTheme = theme;
                     Prefs.setGpuModel(context, renderer.gpuModel()); // only writes if it changed
+                    Prefs.setGpuDriver(context, renderer.gpuDriver());
                     settled = false;
                 }
 

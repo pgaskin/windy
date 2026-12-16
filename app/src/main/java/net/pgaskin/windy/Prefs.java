@@ -20,6 +20,7 @@ public final class Prefs {
     public static final String KEY_STATIC_MODE = "static_mode";
     public static final String KEY_THEME = "theme_service"; // class name
     public static final String KEY_GPU_MODEL = "gpu_model";
+    public static final String KEY_GPU_DRIVER = "gpu_driver";
     public static final String KEY_CUSTOM_COLORS = "custom_colors"; // current
     public static final String KEY_CUSTOM_PRESET = "custom_preset"; // if unmodified
     public static final String KEY_CUSTOM_PRESETS = "custom_presets"; // saved
@@ -183,6 +184,23 @@ public final class Prefs {
         final SharedPreferences prefs = get(context);
         if (!model.equals(prefs.getString(KEY_GPU_MODEL, null))) {
             prefs.edit().putString(KEY_GPU_MODEL, model).apply();
+        }
+    }
+
+    /**
+     * The Vulkan driver version last used by the renderer, or null if it
+     * hasn't run yet or the driver doesn't report one.
+     */
+    public static String gpuDriver(Context context) {
+        final String driver = get(context).getString(KEY_GPU_DRIVER, null);
+        return driver == null || driver.isEmpty() ? null : driver;
+    }
+
+    public static void setGpuDriver(Context context, String driver) {
+        driver = driver == null ? "" : driver.trim(); // unlike the model, it can change or disappear away with an update
+        final SharedPreferences prefs = get(context);
+        if (!driver.equals(prefs.getString(KEY_GPU_DRIVER, ""))) {
+            prefs.edit().putString(KEY_GPU_DRIVER, driver).apply();
         }
     }
 

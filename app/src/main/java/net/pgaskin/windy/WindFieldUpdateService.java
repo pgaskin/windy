@@ -114,6 +114,7 @@ public class WindFieldUpdateService extends JobService {
 
     private static String userAgent(Context context, String why) {
         final String gpu = sanitize(Prefs.gpuModel(context)); // only known once the wallpaper has rendered
+        final String driver = sanitize(Prefs.gpuDriver(context));
         final String model = sanitize(Build.MODEL);
         final String build = sanitize(Build.ID);
 
@@ -126,6 +127,9 @@ public class WindFieldUpdateService extends JobService {
         sb.append(" (").append(model != null ? model : "unknown");
         if (gpu != null) {
             sb.append("; ").append(gpu);
+            if (driver != null) {
+                sb.append("; ").append(driver);
+            }
         }
         if (build != null) {
             sb.append("; ").append(build);

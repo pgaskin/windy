@@ -94,6 +94,7 @@
     <string name="static_mode">Static mode</string>
     <string name="static_mode_summary">Render a still frame on each location/data update instead of animating continuously (effectively eliminates power/cpu/gpu usage).</string>
     <string name="device_note">%1$s (%2$s)</string>
+    <string name="device_note_driver">%1$s (%2$s, %3$s)</string>
     <string name="device_note_os">%1$s, Android %2$s, SDK %3$d, %4$s</string>
 
     <string name="about">About</string>

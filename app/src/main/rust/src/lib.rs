@@ -37,6 +37,7 @@ struct State {
     renderer: Renderer,
     dpi_scale: f32,
     gpu_model: String,
+    gpu_driver: String,
     last_frame: Instant,
     _instance: wgpu::Instance, // MUST be last so it outlives everything else
 }
@@ -129,6 +130,10 @@ impl State {
             renderer,
             dpi_scale,
             gpu_model: adapter_info.name,
+            // wgpu uses "?" if the driver doesn't report it
+            gpu_driver: Some(adapter_info.driver_info)
+                .filter(|s| s != "?")
+                .unwrap_or_default(),
             last_frame: Instant::now(),
             _instance: instance,
         })
@@ -379,6 +384,23 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeGpuMode
     let st = unsafe { state(handle) };
     env.with_env(|env| -> Result<JString<'local>, jni::errors::Error> {
         env.new_string(&st.gpu_model) // returns null on error
+    })
+    .resolve::<LogErrorAndDefault>()
+    .into_raw()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeGpuDriver<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass,
+    handle: jlong,
+) -> jstring {
+    if handle == 0 {
+        return std::ptr::null_mut();
+    }
+    let st = unsafe { state(handle) };
+    env.with_env(|env| -> Result<JString<'local>, jni::errors::Error> {
+        env.new_string(&st.gpu_driver) // returns null on error
     })
     .resolve::<LogErrorAndDefault>()
     .into_raw()

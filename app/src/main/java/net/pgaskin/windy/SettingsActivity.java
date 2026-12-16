@@ -346,6 +346,7 @@ public class SettingsActivity extends Activity {
                     WindField.invalidate();
                     break;
                 case Prefs.KEY_GPU_MODEL:
+                case Prefs.KEY_GPU_DRIVER:
                 case Prefs.KEY_DEVELOPER_MODE:
                     break; // just refresh
                 default:
@@ -398,7 +399,12 @@ public class SettingsActivity extends Activity {
             urlPref.setSummary(Prefs.dataUrl(context));
 
             final String gpu = Prefs.gpuModel(context); // only known once the wallpaper has rendered
-            final String device = gpu != null ? getString(R.string.device_note, Build.MODEL, gpu) : Build.MODEL;
+            final String driver = Prefs.gpuDriver(context);
+            final String device = gpu == null
+                    ? Build.MODEL
+                    : driver == null
+                      ? getString(R.string.device_note, Build.MODEL, gpu)
+                      : getString(R.string.device_note_driver, Build.MODEL, gpu, driver);
             devicePref.setTitle(getString(R.string.device_note_os, device, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.ID));
 
             // the data source is only known for the default API
