@@ -3489,7 +3489,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "windy-wallpaper-android"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "android_logger",
  "jni",
@@ -3503,7 +3503,7 @@ dependencies = [
 
 [[package]]
 name = "windy-wallpaper-api"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "windy-wallpaper-core"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "bytemuck",
  "material-colors",
@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "windy-wallpaper-preview"
-version = "0.0.12"
+version = "0.0.13"
 dependencies = [
  "clap",
  "env_logger",
