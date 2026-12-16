@@ -3,7 +3,7 @@ name = "windy-wallpaper-preview"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Preview and theme editor for the Windy live wallpaper"
+description = "Preview for the Windy live wallpaper"
 repository.workspace = true
 keywords = ["wallpaper", "dynamic"]
 categories = ["graphics"]
@@ -17,6 +17,3 @@ winit = "0.30"
 pollster = "1"
 env_logger = "0.11"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-egui = "0.36"
-egui-wgpu = "0.36"
-egui-winit = { version = "0.36", default-features = false, features = ["clipboard", "wayland", "x11"] }

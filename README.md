@@ -59,21 +59,19 @@ To build the app, run `./gradlew app:assembleDebug`.
 
 #### Local preview
 
-There is a built-in tool to run the wallpaper locally, update the preview images, and create themes.
+There is a built-in tool to run the wallpaper locally and update the preview images.
 
 ```bash
-# run wallpaper locally
+# run wallpaper locally (r to restart, s to skip ahead)
 cargo run --package windy-wallpaper-preview
 
 # update preview images
 cargo run --package windy-wallpaper-preview -- --screenshots app/src/main/res/drawable
 ```
 
-Themes can also be created on the device using the app. Tap the version 10 times to enable the dev options including the theme code export.
+Themes can be created on the device using the app. Tap the version 10 times to enable the dev options including the theme code export.
 
 Themes are defined in [`core/src/config.rs`](./core/src/config.rs) (the rest of the code is generated from that).
-
-<img src="https://github.com/user-attachments/assets/d3c4494f-24ee-4ddd-88e3-faffbfa04abd" alt="theme editor screenshot" height="200">
 
 #### Wind field images
 

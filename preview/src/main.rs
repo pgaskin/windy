@@ -1,9 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Patrick Gaskin
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-mod color_picker;
-mod theme_editor;
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -15,12 +12,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
-use theme_editor::ThemeEditor;
 use windy_wallpaper_core::{Config, Renderer, Theme};
 
-pub(crate) const WIND_PNG: &[u8] = include_bytes!("wind_cache.png");
+const WIND_PNG: &[u8] = include_bytes!("wind_cache.png");
 
-/// Preview and theme editor for the Windy live wallpaper.
+/// Preview for the Windy live wallpaper.
 #[derive(clap::Parser)]
 #[command(version, about, long_about = None)]
 struct Args {
@@ -324,11 +320,6 @@ struct State {
     surface_config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     last_frame: Instant,
-
-    egui_ctx: egui::Context,
-    egui_state: egui_winit::State,
-    egui_renderer: egui_wgpu::Renderer,
-    editor: ThemeEditor,
 }
 
 impl ApplicationHandler for App {
@@ -348,18 +339,18 @@ impl ApplicationHandler for App {
         let Some(state) = self.state.as_mut() else {
             return;
         };
-        let response = state.egui_state.on_window_event(&state.window, &event);
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => state.resize(size.width, size.height),
-            WindowEvent::KeyboardInput { event: ref key, .. } => {
-                if !response.consumed // if not typing
-                    && key.state == ElementState::Pressed
-                    && !key.repeat
-                    && key.physical_key == PhysicalKey::Code(KeyCode::Space)
-                {
-                    state.editor.open = !state.editor.open;
-                    state.window.request_redraw();
+            WindowEvent::KeyboardInput { event: key, .. } => {
+                if key.state == ElementState::Pressed && !key.repeat {
+                    match key.physical_key {
+                        PhysicalKey::Code(KeyCode::KeyR) => state.renderer.restart(&state.device),
+                        PhysicalKey::Code(KeyCode::KeyS) => {
+                            state.renderer.skip(&state.device, &state.queue, 300)
+                        }
+                        _ => {}
+                    }
                 }
             }
             WindowEvent::RedrawRequested => {
@@ -371,7 +362,7 @@ impl ApplicationHandler for App {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
-        // drop the surface and egui before we lose the display
+        // drop the surface before we lose the display
         self.state = None;
     }
 }
@@ -426,39 +417,14 @@ impl State {
         };
         surface.configure(&device, &surface_config);
 
-        let editor = ThemeEditor::from_theme(theme);
-        let mut renderer =
-            Renderer::new(&device, &queue, format, editor.to_config(), width, height);
+        let config = Config::with_theme(theme);
+        let mut renderer = Renderer::new(&device, &queue, format, config, width, height);
 
         let img = image::load_from_memory(WIND_PNG)
             .expect("decode wind field")
             .to_rgba8();
         renderer.set_wind_field(&device, &queue, img.width(), img.height(), &img);
         renderer.set_user_location(-97.0, 38.0);
-
-        let egui_ctx = egui::Context::default();
-        let egui_state = egui_winit::State::new(
-            egui_ctx.clone(),
-            egui::ViewportId::ROOT,
-            &window,
-            Some(window.scale_factor() as f32),
-            None,
-            None,
-        );
-        let egui_renderer = egui_wgpu::Renderer::new(
-            &device,
-            format,
-            egui_wgpu::RendererOptions {
-                msaa_samples: 1,
-                depth_stencil_format: None,
-                dithering: false,
-                ..Default::default()
-            },
-        );
-        let mut visuals = egui::Visuals::dark();
-        visuals.popup_shadow = egui::Shadow::NONE;
-        visuals.window_shadow = egui::Shadow::NONE;
-        egui_ctx.set_visuals(visuals);
 
         Self {
             window,
@@ -468,10 +434,6 @@ impl State {
             surface_config,
             renderer,
             last_frame: Instant::now(),
-            egui_ctx,
-            egui_state,
-            egui_renderer,
-            editor,
         }
     }
 
@@ -490,9 +452,6 @@ impl State {
         let dt = (now - self.last_frame).as_secs_f32();
         self.last_frame = now;
 
-        self.renderer
-            .set_config(&self.device, self.editor.to_config());
-
         use wgpu::CurrentSurfaceTexture;
         let frame = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(f) | CurrentSurfaceTexture::Suboptimal(f) => f,
@@ -507,78 +466,6 @@ impl State {
             .create_view(&wgpu::TextureViewDescriptor::default());
 
         self.renderer.render(&self.device, &self.queue, &view, dt);
-
-        let raw_input = self.egui_state.take_egui_input(&self.window);
-        let ctx = self.egui_ctx.clone();
-        let editor = &mut self.editor;
-        let mut full_output = ctx.run_ui(raw_input, |ui| {
-            editor.ui(ui.ctx());
-        });
-        self.egui_state
-            .handle_platform_output(&self.window, full_output.platform_output);
-
-        let actions = self.editor.take_actions();
-        if actions.restart {
-            self.renderer.restart(&self.device);
-        }
-        if actions.time_skip {
-            self.renderer.skip(&self.device, &self.queue, 300);
-        }
-
-        let paint_jobs = self
-            .egui_ctx
-            .tessellate(full_output.shapes, full_output.pixels_per_point);
-        let screen = egui_wgpu::ScreenDescriptor {
-            size_in_pixels: [self.surface_config.width, self.surface_config.height],
-            pixels_per_point: full_output.pixels_per_point,
-        };
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("windy.egui"),
-            });
-        for (id, deltas) in full_output.textures_delta.set.drain() {
-            for delta in &deltas {
-                self.egui_renderer
-                    .update_texture(&self.device, &self.queue, id, delta);
-            }
-        }
-        let user_cmds = self.egui_renderer.update_buffers(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            &paint_jobs,
-            &screen,
-        );
-        {
-            let rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("windy.egui_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let mut rpass = rpass.forget_lifetime();
-            self.egui_renderer.render(&mut rpass, &paint_jobs, &screen);
-        }
-        self.queue.submit(
-            user_cmds
-                .into_iter()
-                .chain(std::iter::once(encoder.finish())),
-        );
-        for id in full_output.textures_delta.free.drain() {
-            self.egui_renderer.free_texture(&id);
-        }
 
         self.queue.present(frame);
     }
