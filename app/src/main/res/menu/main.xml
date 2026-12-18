@@ -6,6 +6,12 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
 
     <item
+        android:id="@+id/action_schedule"
+        android:icon="@drawable/ic_day_night"
+        android:showAsAction="always"
+        android:title="@string/schedule_toggle" />
+
+    <item
         android:id="@+id/action_customize"
         android:icon="@drawable/ic_brush"
         android:showAsAction="always"

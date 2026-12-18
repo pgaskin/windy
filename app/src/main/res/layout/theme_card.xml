@@ -30,6 +30,50 @@
             android:contentDescription="@null"
             android:scaleType="centerCrop" />
 
+        <ImageView
+            android:id="@+id/theme_add_icon"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_add"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/theme_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|end"
+            android:layout_margin="4dp"
+            android:background="@drawable/badge_pill"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="4dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/badge_sun"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:contentDescription="@string/schedule_day_label"
+                android:src="@drawable/ic_sun"
+                android:tint="#FFF5C451"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/badge_moon"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:contentDescription="@string/schedule_night_label"
+                android:src="@drawable/ic_moon"
+                android:tint="#FFB8D4FF"
+                android:visibility="gone" />
+
+        </LinearLayout>
+
     </FrameLayout>
 
     <TextView

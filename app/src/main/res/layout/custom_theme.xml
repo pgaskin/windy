@@ -15,12 +15,17 @@
         android:paddingStart="10dp"
         android:paddingEnd="10dp">
 
-        <Spinner
-            android:id="@+id/preset_spinner"
+        <TextView
+            android:id="@+id/preset_title"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:contentDescription="@string/presets" />
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/preset_code"

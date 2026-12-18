@@ -38,9 +38,10 @@ public class CustomThemeView extends LinearLayout {
     private final ColorSwatchView[] swatches = new ColorSwatchView[CustomTheme.COLOR_COUNT];
     private final Runnable customThemeListener = this::refreshColors;
 
-    private Spinner presetSpinner;
+    private TextView presetTitle;
     private View presetDelete;
     private View presetCode;
+    private Runnable onPresetsChanged;
 
     private boolean active; // not the visibility, which lags the slide out
     private ValueAnimator slide;
@@ -50,7 +51,7 @@ public class CustomThemeView extends LinearLayout {
         setOrientation(VERTICAL);
         inflate(context, R.layout.custom_theme, this); // so the children are always ours
 
-        presetSpinner = findViewById(R.id.preset_spinner);
+        presetTitle = findViewById(R.id.preset_title);
         presetDelete = findViewById(R.id.preset_delete);
 
         final LinearLayout swatchList = findViewById(R.id.swatch_list);
@@ -73,25 +74,6 @@ public class CustomThemeView extends LinearLayout {
         final View advanced = inflater.inflate(R.layout.custom_advanced, swatchList, false);
         advanced.setOnClickListener(v -> showAdvancedDialog());
         swatchList.addView(advanced);
-
-        presetSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                final Object item = parent.getItemAtPosition(position);
-                final String name = item == null ? "" : item.toString();
-                // ignore the placeholder and the selection we just applied
-                // (setSelection notifies again when the spinner is laid out)
-                if (!name.isEmpty() && !name.equals(CustomTheme.presetName(getContext()))
-                        && CustomTheme.preset(getContext(), name) != null) {
-                    CustomTheme.loadPreset(getContext(), name);
-                    refresh();
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
-        });
 
         findViewById(R.id.preset_save).setOnClickListener(v -> showSavePresetDialog());
         presetDelete.setOnClickListener(v -> showDeletePresetDialog());
@@ -174,6 +156,10 @@ public class CustomThemeView extends LinearLayout {
         }
     }
 
+    public void setOnPresetsChangedListener(Runnable listener) {
+        this.onPresetsChanged = listener;
+    }
+
     public void refresh() {
         refreshColors();
         refreshPresets();
@@ -187,20 +173,10 @@ public class CustomThemeView extends LinearLayout {
     }
 
     private void refreshPresets() {
-        final List<CustomTheme.Preset> presets = CustomTheme.presets(getContext());
         final String selected = CustomTheme.presetName(getContext());
-        final List<String> items = new ArrayList<>();
-        if (selected.isEmpty()) {
-            items.add(getContext().getString(presets.isEmpty() ? R.string.preset_none : R.string.preset_unsaved));
-        }
-        for (final CustomTheme.Preset preset : presets) {
-            items.add(preset.name);
-        }
-
-        final ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_item, items);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        presetSpinner.setAdapter(adapter);
-        presetSpinner.setSelection(Math.max(items.indexOf(selected), 0));
+        presetTitle.setText(selected.isEmpty()
+                ? getContext().getString(R.string.preset_unsaved)
+                : selected);
         presetDelete.setEnabled(!selected.isEmpty());
         presetCode.setVisibility(Prefs.developerMode(getContext()) ? VISIBLE : GONE);
     }
@@ -409,6 +385,9 @@ public class CustomThemeView extends LinearLayout {
                     if (!name.isEmpty()) {
                         CustomTheme.savePreset(getContext(), name);
                         refreshPresets();
+                        if (onPresetsChanged != null) {
+                            onPresetsChanged.run();
+                        }
                     }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
@@ -426,6 +405,9 @@ public class CustomThemeView extends LinearLayout {
                 .setPositiveButton(R.string.delete, (dialog, which) -> {
                     CustomTheme.deletePreset(getContext(), name);
                     refreshPresets();
+                    if (onPresetsChanged != null) {
+                        onPresetsChanged.run();
+                    }
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
