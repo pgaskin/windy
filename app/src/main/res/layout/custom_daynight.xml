@@ -4,7 +4,7 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/preset_advanced"
+    android:id="@+id/preset_daynight"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
     android:background="?android:attr/selectableItemBackground"
@@ -22,7 +22,7 @@
         android:layout_height="34dp"
         android:contentDescription="@null"
         android:scaleType="center"
-        android:src="@drawable/ic_tune" />
+        android:src="@drawable/ic_day_night" />
 
     <TextView
         android:layout_width="58dp"
@@ -31,7 +31,7 @@
         android:ellipsize="end"
         android:gravity="center_horizontal"
         android:maxLines="1"
-        android:text="@string/advanced"
+        android:text="@string/day_night"
         android:textColor="?android:attr/textColorPrimary"
         android:textSize="11sp" />
 

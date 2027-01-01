@@ -307,21 +307,18 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeSetCust
     let st = unsafe { state(handle) };
     env.with_env(|env| {
         // with_env catches panics
-        let mut colors_buf = [0 as jint; COLOR_COUNT];
-        let mut params_buf = [0 as jfloat; PARAM_COUNT];
-        colors.get_region(env, 0, &mut colors_buf)?;
-        params.get_region(env, 0, &mut params_buf)?;
+        let colors = theme_colors(env, &colors)?;
+        let params = theme_params(env, &params)?;
 
         let mut config = st.renderer.config().clone();
-        config.slow_wind_color = unpack_argb(colors_buf[COLOR_SLOW]);
-        config.fast_wind_color = unpack_argb(colors_buf[COLOR_FAST]);
-        config.bg_color1 = unpack_argb(colors_buf[COLOR_BG1]);
-        config.bg_color2 = unpack_argb(colors_buf[COLOR_BG2]);
-        config.line_half_width =
-            scale_line_half_width(params_buf[PARAM_LINE_HALF_WIDTH], st.dpi_scale);
-        config.particle_opacity = params_buf[PARAM_PARTICLE_OPACITY];
-        config.alpha_decay = params_buf[PARAM_ALPHA_DECAY];
-        config.wind_speed = params_buf[PARAM_WIND_SPEED];
+        config.slow_wind_color = colors.slow_wind_color;
+        config.fast_wind_color = colors.fast_wind_color;
+        config.bg_color1 = colors.bg_color1;
+        config.bg_color2 = colors.bg_color2;
+        config.line_half_width = scale_line_half_width(params.line_half_width, st.dpi_scale);
+        config.particle_opacity = params.particle_opacity;
+        config.alpha_decay = params.alpha_decay;
+        config.wind_speed = params.wind_speed;
         st.renderer.set_config(&st.device, config); // note: the colors are instant, but the params ease
         Ok::<(), jni::errors::Error>(()) // leave unchanged on error
     })
@@ -481,15 +478,7 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeGenerat
         let style = Style::ALL
             .get(style.max(0) as usize)
             .unwrap_or(&Style::PLAIN);
-        let colors = generate([r, g, b], style);
-        let mut packed = [0 as jint; COLOR_COUNT];
-        packed[COLOR_SLOW] = pack_argb(colors.slow_wind_color);
-        packed[COLOR_FAST] = pack_argb(colors.fast_wind_color);
-        packed[COLOR_BG1] = pack_argb(colors.bg_color1);
-        packed[COLOR_BG2] = pack_argb(colors.bg_color2);
-        let array = env.new_int_array(COLOR_COUNT)?;
-        array.set_region(env, 0, &packed)?;
-        Ok(array)
+        pack_theme_colors(env, generate([r, g, b], style))
     })
     .resolve::<LogErrorAndDefault>()
     .into_raw()
@@ -504,6 +493,51 @@ fn theme_colors(env: &mut jni::Env, colors: &JIntArray) -> Result<ThemeColors, j
         bg_color1: unpack_argb(buf[COLOR_BG1]),
         bg_color2: unpack_argb(buf[COLOR_BG2]),
     })
+}
+
+fn pack_theme_colors<'local>(
+    env: &mut jni::Env<'local>,
+    colors: ThemeColors,
+) -> Result<JIntArray<'local>, jni::errors::Error> {
+    let mut packed = [0 as jint; COLOR_COUNT];
+    packed[COLOR_SLOW] = pack_argb(colors.slow_wind_color);
+    packed[COLOR_FAST] = pack_argb(colors.fast_wind_color);
+    packed[COLOR_BG1] = pack_argb(colors.bg_color1);
+    packed[COLOR_BG2] = pack_argb(colors.bg_color2);
+    let array = env.new_int_array(COLOR_COUNT)?;
+    array.set_region(env, 0, &packed)?;
+    Ok(array)
+}
+
+fn theme_params(
+    env: &mut jni::Env,
+    params: &JFloatArray,
+) -> Result<ThemeParams, jni::errors::Error> {
+    let mut buf = [0 as jfloat; PARAM_COUNT];
+    params.get_region(env, 0, &mut buf)?;
+    Ok(ThemeParams {
+        line_half_width: buf[PARAM_LINE_HALF_WIDTH], // dp, like the theme
+        particle_opacity: buf[PARAM_PARTICLE_OPACITY],
+        alpha_decay: buf[PARAM_ALPHA_DECAY],
+        wind_speed: buf[PARAM_WIND_SPEED],
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeMixColors<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass,
+    day: JIntArray,
+    night: JIntArray,
+    blend: jfloat,
+) -> jni::sys::jintArray {
+    env.with_env(|env| -> Result<JIntArray<'local>, jni::errors::Error> {
+        // with_env catches panics
+        let mixed = theme_colors(env, &day)?.mix(&theme_colors(env, &night)?, blend as f32);
+        pack_theme_colors(env, mixed)
+    })
+    .resolve::<LogErrorAndDefault>()
+    .into_raw()
 }
 
 #[unsafe(no_mangle)]
@@ -560,18 +594,10 @@ pub extern "system" fn Java_net_pgaskin_windy_WindyWallpaperNative_nativeThemeSo
     env.with_env(|env| -> Result<JString<'local>, jni::errors::Error> {
         // with_env catches panics
         let name = name.try_to_string(env)?;
-        let mut params_buf = [0 as jfloat; PARAM_COUNT];
-        params.get_region(env, 0, &mut params_buf)?;
-
         let source = ThemeSource {
             name: &name,
             colors: theme_colors(env, &colors)?,
-            params: ThemeParams {
-                line_half_width: params_buf[PARAM_LINE_HALF_WIDTH], // dp, like the theme
-                particle_opacity: params_buf[PARAM_PARTICLE_OPACITY],
-                alpha_decay: params_buf[PARAM_ALPHA_DECAY],
-                wind_speed: params_buf[PARAM_WIND_SPEED],
-            },
+            params: theme_params(env, &params)?,
         };
         env.new_string(source.to_string()) // returns null on error
     })

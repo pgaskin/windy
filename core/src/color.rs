@@ -63,11 +63,88 @@ impl ThemeColors {
             best.get_tone().clamp(MIN_TONE, MAX_TONE),
         ))
     }
+
+    /// Interpolate theme colors from self (0) to other (1) in OkLab..
+    pub fn mix(&self, other: &ThemeColors, t: f32) -> ThemeColors {
+        ThemeColors {
+            slow_wind_color: mix_oklab(self.slow_wind_color, other.slow_wind_color, t),
+            fast_wind_color: mix_oklab(self.fast_wind_color, other.fast_wind_color, t),
+            bg_color1: mix_oklab(self.bg_color1, other.bg_color1, t),
+            bg_color2: mix_oklab(self.bg_color2, other.bg_color2, t),
+        }
+    }
 }
 
 impl Theme {
     pub fn wallpaper_color(&self) -> [f32; 3] {
         self.colors.wallpaper_color()
+    }
+}
+
+// Oklab, for interpolating between colors without the muddy midpoints with sRGB
+// interpolation (https://bottosson.github.io/posts/oklab/). HCT would be the
+// obvious choice since it's already used above, but mixing two themes should
+// take the shortest path, rather than going through all hues.
+
+/// Interpolates two `[r, g, b, a]` colors from `[0,1]` in the Oklab color
+/// space, with `t` from 0 (`a`) to 1 (`b`). The alpha is interpolated directly.
+pub fn mix_oklab(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    if t.is_nan() || t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let [l1, a1, b1] = oklab(a);
+    let [l2, a2, b2] = oklab(b);
+    let [r, g, bl] = oklab_rgb([lerp(l1, l2), lerp(a1, a2), lerp(b1, b2)]);
+    [r, g, bl, lerp(a[3], b[3])]
+}
+
+/// `[r, g, b, a]` from `[0,1]` to Oklab `[L, a, b]`, discarding the alpha.
+fn oklab(rgba: [f32; 4]) -> [f32; 3] {
+    let r = srgb_to_linear(rgba[0]);
+    let g = srgb_to_linear(rgba[1]);
+    let b = srgb_to_linear(rgba[2]);
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+/// Oklab `[L, a, b]` to `[r, g, b]` from `[0,1]`, clamped to the sRGB gamut.
+fn oklab_rgb(lab: [f32; 3]) -> [f32; 3] {
+    let [ll, aa, bb] = lab;
+    let l = (ll + 0.396_337_78 * aa + 0.215_803_76 * bb).powi(3);
+    let m = (ll - 0.105_561_346 * aa - 0.063_854_17 * bb).powi(3);
+    let s = (ll - 0.089_484_18 * aa - 1.291_485_5 * bb).powi(3);
+    [
+        linear_to_srgb(4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s),
+        linear_to_srgb(-1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s),
+        linear_to_srgb(-0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s),
+    ]
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.040_45 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb(c: f32) -> f32 {
+    let c = c.clamp(0.0, 1.0);
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
     }
 }
 
@@ -228,6 +305,35 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mix_endpoints() {
+        // themes must be identical while not transitioning
+        let a = Theme::BLUE.colors;
+        let b = Theme::MATRIX.colors;
+        assert_eq!(a.mix(&b, 0.0), a);
+        assert_eq!(a.mix(&b, 1.0), b);
+        assert_eq!(a.mix(&b, -0.5), a);
+        assert_eq!(a.mix(&b, 1.5), b);
+        assert_eq!(a.mix(&b, f32::NAN), a);
+    }
+
+    #[test]
+    fn mix_symmetry_and_alpha() {
+        let a = [0.2, 0.6, 0.9, 0.25];
+        let b = [0.8, 0.1, 0.3, 0.75];
+        let ab = mix_oklab(a, b, 0.3);
+        let ba = mix_oklab(b, a, 0.7);
+        for i in 0..4 {
+            assert!(
+                (ab[i] - ba[i]).abs() < 1e-5,
+                "channel {i}: {} vs {}",
+                ab[i],
+                ba[i]
+            );
+        }
+        assert!((mix_oklab(a, b, 0.5)[3] - 0.5).abs() < 1e-6);
     }
 
     fn hex(rgb: [f32; 3]) -> u32 {

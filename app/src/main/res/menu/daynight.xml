@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: 2026 Patrick Gaskin
+    SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/action_daynight_schedule"
+        android:title="@string/day_night_schedule" />
+
+    <item
+        android:id="@+id/action_daynight_copy"
+        android:title="@string/day_night_copy_night_to_day" />
+
+    <item
+        android:id="@+id/action_daynight_swap"
+        android:title="@string/day_night_swap" />
+
+    <item
+        android:id="@+id/action_daynight_disable"
+        android:title="@string/day_night_disable" />
+
+</menu>

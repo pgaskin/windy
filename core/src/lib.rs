@@ -22,7 +22,7 @@ mod shaders {
     }
 }
 
-pub use color::{Style, StyleColor, generate};
+pub use color::{Style, StyleColor, generate, mix_oklab};
 pub use config::{Config, Theme, ThemeColors, ThemeParams};
 pub use render::Renderer;
 pub use source::ThemeSource;

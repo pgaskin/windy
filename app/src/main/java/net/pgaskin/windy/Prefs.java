@@ -24,7 +24,13 @@ public final class Prefs {
     public static final String KEY_CUSTOM_COLORS = "custom_colors"; // current
     public static final String KEY_CUSTOM_PRESET = "custom_preset"; // if unmodified
     public static final String KEY_CUSTOM_PRESETS = "custom_presets"; // saved
-    public static final String KEY_CUSTOM_PARAM_PREFIX = "custom_param_"; // + the param name
+    public static final String KEY_CUSTOM_PARAM_PREFIX = "custom_param_"; // + the param name, shared by both variants
+    public static final String KEY_CUSTOM_COLORS_NIGHT = "custom_colors_night"; // defaults to the day ones
+    public static final String KEY_DAY_NIGHT = "day_night"; // blend between the two variants
+    public static final String KEY_DAY_NIGHT_MODE = "day_night_mode"; // DayNight.MODE_*
+    public static final String KEY_DAY_NIGHT_DAY = "day_night_day"; // minutes past midnight
+    public static final String KEY_DAY_NIGHT_NIGHT = "day_night_night"; // minutes past midnight
+    public static final String KEY_DAY_NIGHT_TRANSITION = "day_night_transition"; // minutes
     public static final String KEY_DEVELOPER_MODE = "developer_mode";
 
     private static final String KEY_THEME_LEGACY = "theme"; // index into Themes.ALL

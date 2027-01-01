@@ -16,6 +16,14 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private static final int MIN_PAGES_TO_SWIPE = 4; // matches the original
     private static final int STATIC_FRAMES = 300;
 
+    // Quantization of the day/night blend, i.e. how many times the colors are
+    // updated over a whole transition. Animating is nearly free (it's one
+    // uniform buffer write), but static mode has to do a f7ll render for each
+    // step, so it make it much coarser.
+    private static final float BLEND_STEP = 1.0f / 256;
+    private static final float STATIC_BLEND_STEP = 1.0f / 24;
+    private static final float BLEND_NOTIFY_STEP = 1.0f / 8; // for system colors
+
     private static final Set<WindyWallpaperRenderer> renderers = ConcurrentHashMap.newKeySet();
 
     /** Wakes all renders to check for texture/location updates. */
@@ -51,6 +59,8 @@ public abstract class WindyWallpaperRenderer extends Thread {
     private int windFieldSeq = -1;
     private int locationSeq = -1;
     private int customSeq = -1;
+    private float customBlend = Float.NaN;
+    private float notifiedBlend = Float.NaN;
 
     private volatile boolean staticMode;
     private volatile boolean settingsDirty;
@@ -87,6 +97,9 @@ public abstract class WindyWallpaperRenderer extends Thread {
     /** Whether to destroy the renderer while a static frame is showing. */
     protected boolean releaseWhenSettled() {
         return true;
+    }
+
+    protected void onColorsChanged() {
     }
 
     public synchronized void setActive(boolean active) {
@@ -267,7 +280,8 @@ public abstract class WindyWallpaperRenderer extends Thread {
                 || themeIndex != rendererTheme
                 || windFieldSeq != WindField.currentSeq()
                 || locationSeq != Location.currentSeq()
-                || (themeIndex == Themes.CUSTOM && customSeq != CustomTheme.currentSeq());
+                || (themeIndex == Themes.CUSTOM
+                    && (customSeq != CustomTheme.currentSeq() || customBlend != blend()));
     }
 
     /** Sleeps until the static-mode frame needs to be updated. */
@@ -275,8 +289,17 @@ public abstract class WindyWallpaperRenderer extends Thread {
         if (!running || !active || settingsDirty || stale()) {
             return;
         }
+        // the day/night blend changes on its own, so wake for the next step of
+        // it (0 waits indefinitely, for when nothing is scheduled)
+        long timeout = 0;
+        if (themeIndex == Themes.CUSTOM) {
+            final long next = CustomTheme.nextBlendChange(context, STATIC_BLEND_STEP);
+            if (next != 0) {
+                timeout = Math.max(next - System.currentTimeMillis(), 1);
+            }
+        }
         try {
-            wait();
+            wait(timeout);
         } catch (InterruptedException ignored) {
         }
     }
@@ -286,11 +309,30 @@ public abstract class WindyWallpaperRenderer extends Thread {
             return;
         }
         final int seq = CustomTheme.currentSeq();
-        if (!fresh && seq == customSeq) {
+        final float blend = blend();
+        if (!fresh && seq == customSeq && blend == customBlend) {
             return;
         }
-        renderer.setCustom(CustomTheme.colors(context), CustomTheme.params(context));
+        renderer.setCustom(CustomTheme.colorsAt(context, blend), CustomTheme.params(context));
         customSeq = seq;
+        customBlend = blend;
+        if (Float.isNaN(notifiedBlend)) {
+            notifiedBlend = blend;
+        } else if (Math.abs(blend - notifiedBlend) >= BLEND_NOTIFY_STEP
+                || ((blend == 0.0f || blend == 1.0f) && blend != notifiedBlend)) {
+            notifiedBlend = blend;
+            onColorsChanged();
+        }
+    }
+
+    /**
+     * The current day/night blend, quantized so it isn't re-applied
+     * continuously (and, in static mode, doesn't re-render a settled frame more
+     * often than it's worth).
+     */
+    private float blend() {
+        final float step = staticMode ? STATIC_BLEND_STEP : BLEND_STEP;
+        return Math.round(CustomTheme.blend(context) / step) * step;
     }
 
     private void applyWindField(WindyWallpaperNative renderer) {

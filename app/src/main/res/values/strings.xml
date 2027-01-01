@@ -16,6 +16,10 @@
 
     <string name="customize">Customize</string>
     <string name="customize_message">Replace the custom theme\'s colors with the ones from %1$s?</string>
+    <string name="customize_variant_message">Copy the colors from %1$s into which custom variant?</string>
+    <string name="customize_day">Day colors only</string>
+    <string name="customize_night">Night colors only</string>
+    <string name="customize_both">Both day and night</string>
     <string name="customize_continue">Continue</string>
     <string name="custom_color_slow">Slow wind</string>
     <string name="custom_color_fast">Fast wind</string>
@@ -43,6 +47,27 @@
     <string name="generate_style">Style</string>
     <string name="delete_preset_message">Delete the preset %1$s?</string>
     <string name="delete">Delete</string>
+
+    <string name="day_night">Day/night</string>
+    <string name="day_night_enable_title">Enable day and night</string>
+    <string name="day_night_schedule_title">Day and night schedule</string>
+    <string name="enable">Enable</string>
+    <string name="day_night_preview">Preview</string>
+    <string name="day_night_options">Day/night options</string>
+    <string name="day_night_schedule">Schedule…</string>
+    <string name="day_night_copy_night_to_day">Copy night to day</string>
+    <string name="day_night_copy_day_to_night">Copy day to night</string>
+    <string name="day_night_swap">Swap day and night</string>
+    <string name="day_night_disable">Disable day/night</string>
+    <string name="day_night_mode">Switch at</string>
+    <string name="day_night_transition">Transition</string>
+    <string name="day_night_day_time">Day starts</string>
+    <string name="day_night_night_time">Night starts</string>
+    <string name="day_night_status_sun">Today: sunrise %1$s, sunset %2$s.</string>
+    <string name="day_night_status_polar">No sunrise/sunset (polar).</string>
+    <string name="day_night_no_location">Unknown location, using fixed times.</string>
+    <string name="variant_day">Day</string>
+    <string name="variant_night">Night</string>
 
     <string name="location">Location</string>
     <string name="location_unset">Not set</string>

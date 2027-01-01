@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;
@@ -109,7 +111,7 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
 
         @Override
         public void onSurfaceCreated(SurfaceHolder holder) {
-            renderer = new EngineRenderer(holder);
+            renderer = new EngineRenderer(this, holder);
             renderer.start();
         }
 
@@ -144,12 +146,16 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
     }
 
     private final class EngineRenderer extends WindyWallpaperRenderer {
+        private final Handler mainHandler = new Handler(Looper.getMainLooper());
+        private final Runnable notifyColors;
+
         // only touched from the render thread (the constructor happens-before it starts)
         private int normalFps;
         private int normalFpsSeq = -1; // custom theme seq
 
-        EngineRenderer(SurfaceHolder holder) {
+        EngineRenderer(WindyEngine engine, SurfaceHolder holder) {
             super("WindyRender", WindyWallpaperServiceBase.this, holder, themeIndex(), true);
+            this.notifyColors = engine::notifyColorsChanged;
             updateNormalFps();
         }
 
@@ -177,6 +183,20 @@ public abstract class WindyWallpaperServiceBase extends WallpaperService {
                 updateNormalFps();
             }
             return normalFps;
+        }
+
+        @Override
+        protected void onColorsChanged() {
+            // notifyColorsChanged is rate-limited by the framework, but keep it
+            // off the render thread anyway
+            mainHandler.removeCallbacks(notifyColors);
+            mainHandler.post(notifyColors);
+        }
+
+        @Override
+        public void shutdown() {
+            super.shutdown();
+            mainHandler.removeCallbacks(notifyColors);
         }
 
         @Override

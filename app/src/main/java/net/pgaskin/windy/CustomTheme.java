@@ -111,14 +111,27 @@ public final class CustomTheme {
 
     public static final int PARAM_COUNT = PARAMS.length;
 
+    /** Only affects color, not other params. Day is the default. */
+    public static final int VARIANT_DAY = 0;
+    public static final int VARIANT_NIGHT = 1;
+    public static final int VARIANT_COUNT = 2;
+    public static final int VARIANT_AUTO = -1; // schedule
+
     private static final int MAX_PRESETS = 32;
     private static final int MAX_NAME_LENGTH = 40;
+
+    private static final String JSON_COLORS = "colors";
+    private static final String JSON_NIGHT_SUFFIX = "_night";
 
     private static final AtomicInteger seq = new AtomicInteger();
     private static final Set<Runnable> listeners = ConcurrentHashMap.newKeySet();
 
-    private static volatile int[] colors; // array values immutable once set
-    private static volatile float[] params;
+    private static volatile int[][] colors; // [VARIANT_*][COLOR_*], immutable once set
+    private static volatile float[] params; // [PARAM_*], shared by every variant
+
+    // temporary, only for editor preview
+    private static volatile int editVariant = VARIANT_AUTO;
+    private static volatile float blendOverride = Float.NaN;
 
     private CustomTheme() {
     }
@@ -127,22 +140,138 @@ public final class CustomTheme {
         return seq.get();
     }
 
-    public static int[] colors(Context context) {
-        int[] current = colors;
+    // ---- raw per-variant values ----
+
+    private static int[][] allColorsInternal(Context context) {
+        int[][] current = colors;
         if (current == null) {
             synchronized (CustomTheme.class) {
                 current = colors;
                 if (current == null) {
-                    current = parseColors(Prefs.get(context).getString(Prefs.KEY_CUSTOM_COLORS, null));
+                    final SharedPreferences prefs = Prefs.get(context);
+                    final int[] day = parseColors(prefs.getString(Prefs.KEY_CUSTOM_COLORS, null), themeColors(Themes.CUSTOM));
+                    // night is day until saved
+                    final int[] night = parseColors(prefs.getString(Prefs.KEY_CUSTOM_COLORS_NIGHT, null), day);
+                    current = new int[][]{day, night};
                     colors = current;
                 }
             }
         }
-        return current.clone();
+        return current;
     }
 
-    public static int color(Context context, int component) {
-        return colors(context)[component];
+    private static float[] paramsInternal(Context context) {
+        float[] current = params;
+        if (current == null) {
+            synchronized (CustomTheme.class) {
+                current = params;
+                if (current == null) {
+                    current = loadParams(Prefs.get(context), themeParams(Themes.CUSTOM));
+                    params = current;
+                }
+            }
+        }
+        return current;
+    }
+
+    /** The raw colors of one variant, ignoring the schedule. */
+    public static int[] colors(Context context, int variant) {
+        return allColorsInternal(context)[variant].clone();
+    }
+
+    public static int color(Context context, int variant, int component) {
+        return allColorsInternal(context)[variant][component];
+    }
+
+    /** The params, which every variant shares. */
+    public static float[] params(Context context) {
+        return paramsInternal(context).clone();
+    }
+
+    public static float param(Context context, int param) {
+        return paramsInternal(context)[param];
+    }
+
+    /** Every variant's raw colors, indexed by {@code VARIANT_*} then {@code COLOR_*}. */
+    private static int[][] allColors(Context context) {
+        final int[][] all = allColorsInternal(context);
+        return new int[][]{all[VARIANT_DAY].clone(), all[VARIANT_NIGHT].clone()};
+    }
+
+    // ---- the blended values actually rendered ----
+
+    /**
+     * How much of the night variant is currently mixed in, from 0 (day) to 1
+     * (night). Always 0 when the schedule is off.
+     */
+    public static float blend(Context context) {
+        if (!DayNight.enabled(context)) {
+            return 0.0f;
+        }
+        final float override = blendOverride;
+        if (!Float.isNaN(override)) {
+            return override;
+        }
+        final int edit = editVariant;
+        if (edit != VARIANT_AUTO) {
+            return edit == VARIANT_NIGHT ? 1.0f : 0.0f;
+        }
+        return DayNight.state(context, System.currentTimeMillis(), 1.0f).fraction;
+    }
+
+    public static long nextBlendChange(Context context, float step) {
+        if (!DayNight.enabled(context) || editVariant != VARIANT_AUTO
+                || !Float.isNaN(blendOverride)) {
+            return 0;
+        }
+        return DayNight.state(context, System.currentTimeMillis(), step).changeAt;
+    }
+
+    public static int[] colorsAt(Context context, float blend) {
+        final int[][] all = allColorsInternal(context);
+        if (!(blend > 0.0f)) {
+            return all[VARIANT_DAY].clone();
+        }
+        if (blend >= 1.0f) {
+            return all[VARIANT_NIGHT].clone();
+        }
+        final int[] mixed = WindyWallpaperNative.mixColors(all[VARIANT_DAY], all[VARIANT_NIGHT], blend);
+        if (mixed != null) {
+            return mixed;
+        }
+        return all[blend < 0.5f ? VARIANT_DAY : VARIANT_NIGHT].clone();
+    }
+
+    public static int[] colors(Context context) {
+        return colorsAt(context, blend(context));
+    }
+
+    public static int currentVariant(Context context) {
+        if (!DayNight.enabled(context)) {
+            return VARIANT_DAY;
+        }
+        return DayNight.state(context, System.currentTimeMillis(), 1.0f).fraction >= 0.5f
+                ? VARIANT_NIGHT
+                : VARIANT_DAY;
+    }
+
+    public static void setBlendOverride(float blend) {
+        blendOverride = blend; // NaN to reset
+        WindyWallpaperRenderer.wakeAll();
+        // note: we don't update seq or listeners since this is only for the editor
+    }
+
+    /** Whether the blend is currently being driven by hand. */
+    public static boolean blendOverridden() {
+        return !Float.isNaN(blendOverride);
+    }
+
+    public static void setEditVariant(int variant) {
+        final int next = variant >= 0 && variant < VARIANT_COUNT ? variant : VARIANT_AUTO;
+        if (editVariant != next) {
+            editVariant = next;
+            notifyChanged();
+        }
     }
 
     public static int[] themeColors(int themeIndex) {
@@ -153,24 +282,6 @@ public final class CustomTheme {
         return result;
     }
 
-    public static float[] params(Context context) {
-        float[] current = params;
-        if (current == null) {
-            synchronized (CustomTheme.class) {
-                current = params;
-                if (current == null) {
-                    current = loadParams(Prefs.get(context));
-                    params = current;
-                }
-            }
-        }
-        return current.clone();
-    }
-
-    public static float param(Context context, int param) {
-        return params(context)[param];
-    }
-
     public static float[] themeParams(int themeIndex) {
         final float[] result = new float[PARAM_COUNT];
         for (int i = 0; i < PARAM_COUNT; i++) {
@@ -179,46 +290,43 @@ public final class CustomTheme {
         return result;
     }
 
+    // ---- updates ----
+
     /**
-     * Updates the colors and params, applying them to the active renderers.
-     * Either may be null to preserve the current value. When persist is false,
-     * the change is only kept in memory (for live updates while a color is
-     * being picked), call {@link #persist} to save it.
+     * Replaces one variant's colors, applying them to the active renderers.
+     * When persist is false the change is only kept in memory (for live updates
+     * while a color is being picked), call {@link #persist} to save it.
      */
-    public static void set(Context context, int[] nextColors, float[] nextParams, boolean persist) {
-        if (nextColors != null) {
-            if (nextColors.length != COLOR_COUNT) {
-                throw new IllegalArgumentException("expected " + COLOR_COUNT + " colors");
-            }
-            colors = nextColors.clone();
+    public static void setColors(Context context, int variant, int[] next, boolean persist) {
+        checkColors(next);
+        // the inner arrays are immutable once published, so only the replaced
+        // slots need copying
+        final int[][] all = allColorsInternal(context).clone();
+        final int[] copy = next.clone();
+        all[variant] = copy;
+        // keep the unseeded night variant mirroring day until day/night is
+        // enabled, so later enabling doesn't resurrect stale day colors
+        if (variant == VARIANT_DAY && !hasSavedNight(context)) {
+            all[VARIANT_NIGHT] = copy;
         }
-        if (nextParams != null) {
-            if (nextParams.length != PARAM_COUNT) {
-                throw new IllegalArgumentException("expected " + PARAM_COUNT + " params");
-            }
-            params = nextParams.clone();
-        }
-        if (persist) {
-            persist(context);
-        }
-        notifyChanged();
+        colors = all;
+        commit(context, persist);
     }
 
-    public static void setColors(Context context, int[] next, boolean persist) {
-        set(context, next, null, persist);
-    }
-
-    public static void setColor(Context context, int color, int argb, boolean persist) {
-        final int[] next = colors(context);
+    public static void setColor(Context context, int variant, int color, int argb, boolean persist) {
+        final int[] next = colors(context, variant);
         if (next[color] == argb) {
             return;
         }
         next[color] = argb;
-        setColors(context, next, persist);
+        setColors(context, variant, next, persist);
     }
 
+    /** Replaces the params, which every variant shares. */
     public static void setParams(Context context, float[] next, boolean persist) {
-        set(context, null, next, persist);
+        checkParams(next);
+        params = next.clone();
+        commit(context, persist);
     }
 
     public static void setParam(Context context, int param, float value, boolean persist) {
@@ -230,24 +338,105 @@ public final class CustomTheme {
         setParams(context, next, persist);
     }
 
+    /** Replaces every variant's colors and the params at once, e.g. for a preset. */
+    public static void setAll(Context context, int[][] nextColors, float[] nextParams, boolean persist) {
+        if (nextColors != null) {
+            final int[][] all = new int[VARIANT_COUNT][];
+            for (int v = 0; v < VARIANT_COUNT; v++) {
+                checkColors(nextColors[v]);
+                all[v] = nextColors[v].clone();
+            }
+            colors = all;
+        }
+        if (nextParams != null) {
+            checkParams(nextParams);
+            params = nextParams.clone();
+        }
+        commit(context, persist);
+    }
+
+    /** Sets every variant to the same colors. */
+    public static void setAllVariants(Context context, int[] nextColors, float[] nextParams, boolean persist) {
+        setAll(context, nextColors == null ? null : new int[][]{nextColors, nextColors}, nextParams, persist);
+    }
+
+    /** Copies one variant's colors onto the other. */
+    public static void copyVariant(Context context, int from, int to) {
+        if (from == to) {
+            return;
+        }
+        final int[][] all = allColorsInternal(context);
+        if (Arrays.equals(all[from], all[to])) {
+            return;
+        }
+        setColors(context, to, all[from], true);
+    }
+
+    /** Swaps the day and night variants' colors. */
+    public static void swapVariants(Context context) {
+        final int[][] all = allColorsInternal(context);
+        if (Arrays.equals(all[VARIANT_DAY], all[VARIANT_NIGHT])) {
+            return;
+        }
+        setAll(context, new int[][]{all[VARIANT_NIGHT], all[VARIANT_DAY]}, null, true);
+    }
+
+    private static void commit(Context context, boolean persist) {
+        if (persist) {
+            persist(context);
+        }
+        notifyChanged();
+    }
+
+    private static void checkColors(int[] value) {
+        if (value == null || value.length != COLOR_COUNT) {
+            throw new IllegalArgumentException("expected " + COLOR_COUNT + " colors");
+        }
+    }
+
+    private static void checkParams(float[] value) {
+        if (value == null || value.length != PARAM_COUNT) {
+            throw new IllegalArgumentException("expected " + PARAM_COUNT + " params");
+        }
+    }
+
+    private static boolean hasSavedNight(Context context) {
+        return DayNight.enabled(context) || Prefs.get(context).contains(Prefs.KEY_CUSTOM_COLORS_NIGHT);
+    }
+
     public static void persist(Context context) {
         final SharedPreferences.Editor edit = Prefs.get(context).edit();
-        edit.putString(Prefs.KEY_CUSTOM_COLORS, formatColors(colors(context)));
-        final float[] current = params(context);
+        final int[][] currentColors = allColorsInternal(context);
+        edit.putString(Prefs.KEY_CUSTOM_COLORS, formatColors(currentColors[VARIANT_DAY]));
+        if (hasSavedNight(context)) {
+            edit.putString(Prefs.KEY_CUSTOM_COLORS_NIGHT, formatColors(currentColors[VARIANT_NIGHT]));
+        }
+        final float[] currentParams = paramsInternal(context);
         for (int i = 0; i < PARAM_COUNT; i++) {
-            edit.putFloat(paramKey(i), current[i]);
+            edit.putFloat(Prefs.KEY_CUSTOM_PARAM_PREFIX + PARAMS[i].key, currentParams[i]);
         }
         edit.apply();
     }
 
-    private static String paramKey(int param) {
-        return Prefs.KEY_CUSTOM_PARAM_PREFIX + PARAMS[param].key;
+    /**
+     * Writes out the night variant if it has never been saved, mirroring the
+     * current day colors so later day edits stop overwriting night.
+     */
+    public static void seedNight(Context context) {
+        if (!Prefs.get(context).contains(Prefs.KEY_CUSTOM_COLORS_NIGHT)) {
+            final int[][] all = allColorsInternal(context).clone();
+            all[VARIANT_NIGHT] = all[VARIANT_DAY];
+            colors = all;
+            Prefs.get(context).edit()
+                    .putString(Prefs.KEY_CUSTOM_COLORS_NIGHT, formatColors(all[VARIANT_NIGHT]))
+                    .apply();
+        }
     }
 
-    private static float[] loadParams(SharedPreferences prefs) {
-        final float[] result = themeParams(Themes.CUSTOM);
+    private static float[] loadParams(SharedPreferences prefs, float[] fallback) {
+        final float[] result = fallback.clone();
         for (int i = 0; i < PARAM_COUNT; i++) {
-            result[i] = prefs.getFloat(paramKey(i), result[i]);
+            result[i] = prefs.getFloat(Prefs.KEY_CUSTOM_PARAM_PREFIX + PARAMS[i].key, result[i]);
         }
         return result;
     }
@@ -258,6 +447,14 @@ public final class CustomTheme {
 
     public static void removeListener(Runnable listener) {
         listeners.remove(listener);
+    }
+
+    /**
+     * Broadcasts a change that isn't in the colors themselves: the day/night
+     * schedule, which decides how they are blended.
+     */
+    public static void scheduleChanged() {
+        notifyChanged();
     }
 
     private static void notifyChanged() {
@@ -274,10 +471,10 @@ public final class CustomTheme {
 
     public static final class Preset {
         public final String name;
-        public final int[] colors;
-        public final float[] params;
+        public final int[][] colors; // [VARIANT_*][COLOR_*]
+        public final float[] params; // [PARAM_*], shared by every variant
 
-        Preset(String name, int[] colors, float[] params) {
+        Preset(String name, int[][] colors, float[] params) {
             this.name = name;
             this.colors = colors;
             this.params = params;
@@ -287,7 +484,8 @@ public final class CustomTheme {
          * Whether the current colors and params still match this preset.
          */
         public boolean matches(Context context) {
-            return Arrays.equals(colors, colors(context)) && Arrays.equals(params, params(context));
+            return Arrays.deepEquals(colors, allColors(context))
+                    && Arrays.equals(params, params(context));
         }
     }
 
@@ -302,14 +500,18 @@ public final class CustomTheme {
             for (int i = 0; i < arr.length(); i++) {
                 final JSONObject obj = arr.getJSONObject(i);
                 final String name = obj.optString("name", "").trim();
-                if (!name.isEmpty()) {
-                    // presets saved before the params existed use the defaults
-                    final float[] params = themeParams(Themes.CUSTOM);
-                    for (int p = 0; p < PARAM_COUNT; p++) {
-                        params[p] = (float) obj.optDouble(PARAMS[p].key, params[p]);
-                    }
-                    presets.add(new Preset(name, parseColors(obj.optString("colors", null)), params));
+                if (name.isEmpty()) {
+                    continue;
                 }
+                // presets saved before the params or the night variant existed
+                // fall back to the defaults and to the day variant respectively
+                final int[] dayColors = parseColors(obj.optString(JSON_COLORS, null), themeColors(Themes.CUSTOM));
+                final int[] nightColors = parseColors(obj.optString(JSON_COLORS + JSON_NIGHT_SUFFIX, null), dayColors);
+                final float[] params = themeParams(Themes.CUSTOM);
+                for (int p = 0; p < PARAM_COUNT; p++) {
+                    params[p] = (float) obj.optDouble(PARAMS[p].key, params[p]);
+                }
+                presets.add(new Preset(name, new int[][]{dayColors, nightColors}, params));
             }
         } catch (JSONException ex) {
             Log.w(TAG, "ignoring corrupt presets: " + ex);
@@ -331,7 +533,7 @@ public final class CustomTheme {
         if (name.isEmpty()) {
             return;
         }
-        final Preset current = new Preset(name, colors(context), params(context));
+        final Preset current = new Preset(name, allColors(context), params(context));
         final List<Preset> presets = presets(context);
         boolean replaced = false;
         for (int i = 0; i < presets.size(); i++) {
@@ -371,7 +573,7 @@ public final class CustomTheme {
             return;
         }
         Prefs.get(context).edit().putString(Prefs.KEY_CUSTOM_PRESET, preset.name).apply();
-        set(context, preset.colors, preset.params, true);
+        setAll(context, preset.colors, preset.params, true);
     }
 
     public static String presetName(Context context) {
@@ -393,7 +595,8 @@ public final class CustomTheme {
             for (final Preset preset : presets) {
                 final JSONObject obj = new JSONObject();
                 obj.put("name", preset.name);
-                obj.put("colors", formatColors(preset.colors));
+                obj.put(JSON_COLORS, formatColors(preset.colors[VARIANT_DAY]));
+                obj.put(JSON_COLORS + JSON_NIGHT_SUFFIX, formatColors(preset.colors[VARIANT_NIGHT]));
                 for (int p = 0; p < PARAM_COUNT; p++) {
                     obj.put(PARAMS[p].key, (double) preset.params[p]);
                 }
@@ -411,10 +614,21 @@ public final class CustomTheme {
 
     /**
      * Renders the current colors and params as a {@code Theme} for
-     * core/src/config.rs, named after the selected preset, if any.
+     * core/src/config.rs, named after the selected preset, if any. With the
+     * day/night schedule on, both variants are rendered.
      */
     public static String toRustCode(Context context) {
-        return WindyWallpaperNative.themeSource(presetName(context), colors(context), params(context));
+        final String name = presetName(context);
+        final int[][] currentColors = allColorsInternal(context);
+        final float[] currentParams = paramsInternal(context);
+        if (!DayNight.enabled(context)) {
+            return WindyWallpaperNative.themeSource(name, currentColors[VARIANT_DAY], currentParams);
+        }
+        return WindyWallpaperNative.themeSource(name.isEmpty() ? "Day" : name + " day",
+                currentColors[VARIANT_DAY], currentParams)
+                + "\n"
+                + WindyWallpaperNative.themeSource(name.isEmpty() ? "Night" : name + " night",
+                currentColors[VARIANT_NIGHT], currentParams);
     }
 
     private static String formatColors(int[] colors) {
@@ -428,9 +642,9 @@ public final class CustomTheme {
         return sb.toString();
     }
 
-    private static int[] parseColors(String saved) {
-        final int[] result = themeColors(Themes.CUSTOM);
-        if (saved == null) {
+    private static int[] parseColors(String saved, int[] fallback) {
+        final int[] result = fallback.clone();
+        if (saved == null || saved.isEmpty()) {
             return result;
         }
         final String[] parts = saved.split(",", -1);
