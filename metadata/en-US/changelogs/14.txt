@@ -1,0 +1,2 @@
+* Support custom day/night themes.
+* Fix rendering issues when folding/unfolding foldable devices.
